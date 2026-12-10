@@ -172,6 +172,86 @@ func TestApplyUpstreamBodyMetadataEmptyStorageRemainsReplayable(t *testing.T) {
 	assert.Empty(t, replay)
 }
 
+type cancelableAPIAdaptor struct {
+	Adaptor
+	url string
+}
+
+func (a cancelableAPIAdaptor) GetRequestURL(_ *relaycommon.RelayInfo) (string, error) {
+	return a.url, nil
+}
+
+func (a cancelableAPIAdaptor) SetupRequestHeader(_ *gin.Context, _ *http.Header, _ *relaycommon.RelayInfo) error {
+	return nil
+}
+
+func TestDoApiRequestCancelsUpstreamBeforeResponse(t *testing.T) {
+	service.InitHttpClient()
+	gin.SetMode(gin.TestMode)
+
+	for _, tc := range []struct {
+		name   string
+		stream bool
+	}{
+		{name: "non-stream"},
+		{name: "stream before first event", stream: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			received := make(chan struct{})
+			upstreamCanceled := make(chan struct{})
+			release := make(chan struct{})
+
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = io.Copy(io.Discard, r.Body)
+				close(received)
+				select {
+				case <-r.Context().Done():
+					close(upstreamCanceled)
+				case <-release:
+				}
+			}))
+			defer upstream.Close()
+			defer close(release)
+
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			inbound, _ := gin.CreateTestContext(httptest.NewRecorder())
+			inbound.Request = httptest.NewRequestWithContext(ctx, http.MethodPost, "/v1/chat/completions", nil)
+
+			info := &relaycommon.RelayInfo{
+				ChannelMeta: &relaycommon.ChannelMeta{},
+				IsStream:    tc.stream,
+			}
+			requestDone := make(chan error, 1)
+			go func() {
+				resp, err := DoApiRequest(cancelableAPIAdaptor{url: upstream.URL}, inbound, info, strings.NewReader("{}"))
+				if resp != nil {
+					_ = resp.Body.Close()
+				}
+				requestDone <- err
+			}()
+
+			select {
+			case <-received:
+			case <-time.After(3 * time.Second):
+				t.Fatal("upstream did not receive the request")
+			}
+			cancel()
+			select {
+			case <-upstreamCanceled:
+			case <-time.After(3 * time.Second):
+				t.Fatal("upstream continued waiting after the client canceled")
+			}
+			select {
+			case err := <-requestDone:
+				require.Error(t, err)
+			case <-time.After(3 * time.Second):
+				t.Fatal("relay did not return after cancellation")
+			}
+		})
+	}
+}
+
 // stubTaskAdaptor implements just enough of TaskAdaptor for DoTaskApiRequest.
 type stubTaskAdaptor struct {
 	TaskAdaptor
