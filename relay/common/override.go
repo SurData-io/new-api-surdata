@@ -1044,6 +1044,11 @@ func applyOperations(doc *ojson.Doc, operations []ParamOperation, conditionConte
 				}
 				auditRecorder.recordOperation("regex_replace", path, op.From, op.To, nil)
 			}
+		case "walle_tool_schema":
+			err = canonicalizeWalleToolSchemas(doc)
+			if err == nil {
+				auditRecorder.recordOperation("walle_tool_schema", "tools", "", "", nil)
+			}
 		case "return_error":
 			auditRecorder.recordOperation("return_error", op.Path, "", "", op.Value)
 			returnErr, parseErr := parseParamOverrideReturnError(op.Value)

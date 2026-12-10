@@ -35,6 +35,7 @@ require (
 	github.com/klauspost/compress v1.18.7
 	github.com/ledongthuc/pdf v0.0.0-20261020125853-5e46805f718e
 	github.com/mewkiz/flac v1.0.13
+	github.com/moonshotai/walle v0.1.19
 	github.com/nicksnyder/go-i18n/v2 v2.6.1
 	github.com/pkg/errors v0.9.1
 	github.com/pquerna/otp v1.5.0
