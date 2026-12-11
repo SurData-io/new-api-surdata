@@ -56,7 +56,7 @@ func GetPricing(c *gin.Context) {
 		}
 	}
 
-	c.JSON(200, gin.H{
+	response := gin.H{
 		"success":            true,
 		"data":               pricing,
 		"vendors":            model.GetVendors(),
@@ -66,7 +66,13 @@ func GetPricing(c *gin.Context) {
 		"auto_groups":        service.GetUserAutoGroup(userGroup),
 		"model_order":        service.BuildModelSquareOrder(pricing),
 		"pricing_version":    "a42d372ccf0b5dd13ecf71203521f9d2",
-	})
+	}
+	if c.GetInt("id") == 0 {
+		if catalog := operation_setting.GetPublicModelSquareCatalog(); len(catalog) > 0 {
+			response["public_catalog"] = catalog
+		}
+	}
+	c.JSON(http.StatusOK, response)
 }
 
 type modelSquareUsage struct {

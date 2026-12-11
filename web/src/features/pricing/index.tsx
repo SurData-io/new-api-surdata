@@ -32,6 +32,7 @@ import {
   ModelCardGrid,
   ModelDetailsDrawer,
 } from './components'
+import { PublicModelCatalog } from './components/public-model-catalog'
 import { EXCLUDED_GROUPS, VIEW_MODES } from './constants'
 import { useFilters } from './hooks/use-filters'
 import { usePricingData } from './hooks/use-pricing-data'
@@ -44,6 +45,7 @@ export function Pricing() {
 
   const {
     models,
+    publicCatalog,
     vendors,
     groupRatio,
     usableGroup,
@@ -155,6 +157,14 @@ export function Pricing() {
         <div className='mx-auto w-full max-w-[1800px] px-3 pt-16 pb-8 sm:px-6 sm:pt-20 sm:pb-10 xl:px-8'>
           <LoadingSkeleton viewMode={viewMode} />
         </div>
+      </PublicLayout>
+    )
+  }
+
+  if (publicCatalog?.length) {
+    return (
+      <PublicLayout showMainContainer={false}>
+        <PublicModelCatalog models={publicCatalog} />
       </PublicLayout>
     )
   }

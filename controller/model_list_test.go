@@ -192,6 +192,49 @@ func modelSquareData[T any](t *testing.T, handler gin.HandlerFunc, path, userGro
 	return response.Data
 }
 
+func TestModelSquarePublicCatalog(t *testing.T) {
+	modelManagementDB(t, "sqlite", "")
+	model.InvalidatePricingCache()
+	t.Cleanup(model.InvalidatePricingCache)
+
+	const catalog = `[{"model_name":"GLM-4.7-Flash","precisions":["BF16","FP8","INT4"]},{"model_name":"Kimi-VL-A3B-Instruct","precisions":["BF16"]}]`
+	key := operation_setting.PublicModelSquareCatalogOption
+	require.NoError(t, model.UpdateOption(key, catalog))
+	for _, invalid := range []string{
+		`null`,
+		`[{"model_name":"offline","precisions":[]}]`,
+		`[{"model_name":"offline","precisions":["BF16"]},{"model_name":"Offline","precisions":["FP8"]}]`,
+	} {
+		require.Error(t, model.UpdateOption(key, invalid))
+	}
+
+	getPricing := func(userID int) (response struct {
+		Data    []model.Pricing                            `json:"data"`
+		Catalog []operation_setting.PublicModelSquareEntry `json:"public_catalog"`
+	}) {
+		recorder := httptest.NewRecorder()
+		ctx, _ := gin.CreateTestContext(recorder)
+		ctx.Request = httptest.NewRequest(http.MethodGet, "/api/pricing", nil)
+		if userID > 0 {
+			ctx.Set("id", userID)
+		}
+		GetPricing(ctx)
+		require.Equal(t, http.StatusOK, recorder.Code)
+		require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
+		return response
+	}
+
+	guest := getPricing(0)
+	require.Len(t, guest.Catalog, 2)
+	assert.Equal(t, "GLM-4.7-Flash", guest.Catalog[0].ModelName)
+	assert.Equal(t, []string{"BF16", "FP8", "INT4"}, guest.Catalog[0].Precisions)
+	assert.Equal(t, "Kimi-VL-A3B-Instruct", guest.Catalog[1].ModelName)
+	assert.Empty(t, guest.Data)
+	assert.Empty(t, getPricing(20).Catalog)
+	require.NoError(t, model.UpdateOption(key, "[]"))
+	assert.Empty(t, getPricing(0).Catalog)
+}
+
 func TestModelSquareGroupVisibility(t *testing.T) {
 	originalGroups := setting.UserUsableGroups2JSONString()
 	originalRatios := ratio_setting.GroupRatio2JSONString()

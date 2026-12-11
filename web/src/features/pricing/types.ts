@@ -126,7 +126,13 @@ export type ModelCapability =
 /** Model names in each server-ordered sort; unlisted models follow by name. */
 export type ModelOrder = Record<'recommended' | 'requests' | 'tokens', string[]>
 
+export type PublicModelCatalogEntry = {
+  model_name: string
+  precisions: string[]
+}
+
 export type PricingData = {
+  public_catalog?: PublicModelCatalogEntry[]
   success: boolean
   message?: string
   data: PricingModel[]

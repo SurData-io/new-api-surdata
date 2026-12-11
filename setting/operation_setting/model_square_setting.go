@@ -15,6 +15,8 @@ const (
 
 	ModelSquareMetricRequests = "requests"
 	ModelSquareMetricTokens   = "tokens"
+
+	PublicModelSquareCatalogOption = "model_square_setting.public_catalog"
 )
 
 // ModelSquareSetting holds the Recommended order of the model square.
@@ -41,10 +43,50 @@ func GetModelSquareSetting() *ModelSquareSetting {
 	return &modelSquareSetting
 }
 
-// ValidateModelSquareOption rejects model square order values the square cannot use.
+type PublicModelSquareEntry struct {
+	ModelName  string   `json:"model_name"`
+	Precisions []string `json:"precisions"`
+}
+
+func GetPublicModelSquareCatalog() []PublicModelSquareEntry {
+	common.OptionMapRWMutex.RLock()
+	value := common.OptionMap[PublicModelSquareCatalogOption]
+	common.OptionMapRWMutex.RUnlock()
+
+	var entries []PublicModelSquareEntry
+	if value == "" || common.UnmarshalJsonStr(value, &entries) != nil {
+		return nil
+	}
+	return entries
+}
+
+// ValidateModelSquareOption rejects values the model square cannot use.
 func ValidateModelSquareOption(key, value string) error {
 	setting, ok := strings.CutPrefix(key, "model_square_setting.")
 	if !ok {
+		return nil
+	}
+	if key == PublicModelSquareCatalogOption {
+		var entries []PublicModelSquareEntry
+		if common.UnmarshalJsonStr(value, &entries) != nil || entries == nil {
+			return common.NewMessage("Invalid parameters")
+		}
+		names := make(map[string]bool, len(entries))
+		for _, entry := range entries {
+			name := strings.ToLower(entry.ModelName)
+			if name == "" || name != strings.TrimSpace(name) || names[name] || len(entry.Precisions) == 0 {
+				return common.NewMessage("Invalid parameters")
+			}
+			names[name] = true
+			precisions := make(map[string]bool, len(entry.Precisions))
+			for _, precision := range entry.Precisions {
+				label := strings.ToLower(precision)
+				if label == "" || label != strings.TrimSpace(label) || precisions[label] {
+					return common.NewMessage("Invalid parameters")
+				}
+				precisions[label] = true
+			}
+		}
 		return nil
 	}
 	valid := false

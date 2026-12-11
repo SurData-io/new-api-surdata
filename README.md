@@ -20,6 +20,8 @@
 
 - KVV 工具 Schema：`e2e/kvv-tool-schema.js` 可手动导入并绑定隔离测试渠道。固定用例中，98 个流式与非流式请求保持工具定义和选择参数并成功转发，20 个不可终止递归请求返回 HTTP 400，普通渠道对照 20 个请求全部转发。完整原版 KVV 工具套件复测待完成。
 - KVV Walle 规范化：隔离通道可显式配置 `walle_tool_schema` 参数覆盖。该操作使用 Walle v0.1.19 Lite 校验和 Canonical Schema，保留工具选择与调用体的其他字段。已离线核对原版 59 个补充 Schema，并验证 213 个常规 Schema 的接受行为。物理机复测待完成。
+- 公开模型广场：已支持由管理员通过 `PUT /api/option/` 设置 `model_square_setting.public_catalog`。值是 JSON 数组，例如 `[{"model_name":"GLM-4.7-Flash","precisions":["BF16","FP8","INT4"]}]`。配置中的顺序即卡片顺序。设为 `[]` 恢复根据渠道生成的公开广场。账号模型列表、计费和推理路由仍使用现有渠道与分组。新增的目录卡片只显示型号和精度。 已完成前后端构建、目录与分组回归和公网浏览器验收。SurData 当前配置包括 GLM-4.7-Flash（BF16、FP8、INT4）、Kimi-VL-A3B-Thinking、Kimi-VL-A3B-Instruct、DeepSeek-R1-Distill-Qwen-14B。试用账号只列出 Thinking，调用其余三个型号返回 HTTP 403。
+
 **An AI gateway for models, applications, and agents**
 
 <p align="center">
