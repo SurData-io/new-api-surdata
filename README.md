@@ -22,6 +22,22 @@
 - KVV Walle 规范化：隔离通道可显式配置 `walle_tool_schema` 参数覆盖。该操作使用 Walle v0.1.19 Lite 校验和 Canonical Schema，保留工具选择与调用体的其他字段。已离线核对原版 59 个补充 Schema，并验证 213 个常规 Schema 的接受行为。物理机复测待完成。
 - 公开模型广场：已支持由管理员通过 `PUT /api/option/` 设置 `model_square_setting.public_catalog`。值是 JSON 数组，例如 `[{"model_name":"GLM-4.7-Flash","precisions":["BF16","FP8","INT4"]}]`。配置中的顺序即卡片顺序。设为 `[]` 恢复根据渠道生成的公开广场。账号模型列表、计费和推理路由仍使用现有渠道与分组。新增的目录卡片只显示型号和精度。 已完成前后端构建、目录与分组回归和公网浏览器验收。SurData 当前配置包括 GLM-4.7-Flash（BF16、FP8、INT4）、Kimi-VL-A3B-Thinking、Kimi-VL-A3B-Instruct、DeepSeek-R1-Distill-Qwen-14B。试用账号只列出 Thinking，调用其余三个型号返回 HTTP 403。
 
+### 推理过载保护
+
+已完成：New API 可按渠道采样同机 vLLM 的 `/metrics`，在向推理上游转发前按等待请求数、运行请求数或近期排队时间拒绝请求。任一条件达到阈值时返回 HTTP `503`，带 `Retry-After: 1`。首轮拒绝发生在计费和转发前，无自动重试或渠道熔断。重试阶段已开始流式输出时，错误按既有流式协议报告。此保护适用于 HTTP 推理转发，不包括已升级的实时 WebSocket。
+
+通过启动环境变量 `NEW_API_INFERENCE_LOAD_LIMITS` 配置。以下数值仅用于说明配置格式：
+
+```sh
+NEW_API_INFERENCE_LOAD_LIMITS='{"1":{"metrics_port":18184,"max_waiting":16,"max_running":64,"max_queue_time_seconds":2}}'
+```
+
+键为 New API 渠道 ID。任一阈值为 `0` 即关闭该项，未配置的渠道不参与。指标端口仅支持 `127.0.0.1`。网关每秒采样，客户端请求路径不等待指标调用。排队时间是两次采样间新增的 vLLM 排队直方图观测的均值，队列清空后清除；当前队首请求的已等待时长需要后端另行提供。缺少有效指标或样本超过 5 秒时放行，由后端处理；采样式判断也无法保证瞬时并发硬上限。
+
+本地验证：模拟 vLLM 分别触发三个阈值，New API 均返回 HTTP `503` 和 `Retry-After: 1`，拒绝期间没有推理上游调用。清空等待队列后恢复 HTTP `200`。现有 Relay 回归测试通过。
+
+待完成：按实际 GPU 和业务负载校准阈值，并在部署目标验证真实指标与公网响应头。线上尚未启用。
+
 **An AI gateway for models, applications, and agents**
 
 <p align="center">
