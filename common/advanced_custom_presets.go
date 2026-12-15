@@ -11,7 +11,11 @@ func GetAdvancedCustomPreset(channelType int) *dto.AdvancedCustomConfig {
 		return nil
 	}
 	config := &dto.AdvancedCustomConfig{}
-	for _, path := range []string{"/v1/chat/completions", "/v1/completions", "/v1/responses", "/v1/embeddings", "/v1/messages", dto.AdvancedCustomModelListPath} {
+	paths := []string{"/v1/chat/completions", "/v1/completions", "/v1/responses", "/v1/embeddings", "/v1/messages", dto.AdvancedCustomModelListPath}
+	if channelType == constant.ChannelTypeVLLM {
+		paths = append(paths, constant.ClaudeCountTokensPath)
+	}
+	for _, path := range paths {
 		config.Routes = append(config.Routes, dto.AdvancedCustomRoute{
 			IncomingPath: path, UpstreamPath: path, Converter: "none",
 			Auth: &dto.AdvancedCustomRouteAuth{Type: dto.AdvancedCustomAuthTypeHeader, Name: "Authorization", Value: "Bearer {api_key}"},

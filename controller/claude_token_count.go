@@ -58,7 +58,7 @@ func CountClaudeTokens(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 30*time.Second)
 	defer cancel()
 	baseURL := strings.TrimSuffix(strings.TrimRight(info.ChannelBaseUrl, "/"), "/v1")
-	upstream, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/v1/messages/count_tokens", bytes.NewReader(payload))
+	upstream, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+constant.ClaudeCountTokensPath, bytes.NewReader(payload))
 	if err != nil || upstream.URL.Host == "" || (upstream.URL.Scheme != "https" && upstream.URL.Scheme != "http") {
 		claudeTokenCountError(c, http.StatusBadGateway, "api_error", "Invalid upstream token-counting URL.")
 		return

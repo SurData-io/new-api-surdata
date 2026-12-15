@@ -253,3 +253,23 @@ func TestTaskPluginChannelResponsesWebSocket(t *testing.T) {
 	ok, _ = ChannelSatisfiesFilters(channel("ws-missing", true), "m1", filters)
 	assert.False(t, ok)
 }
+
+func TestClaudeCountTokensOnlySelectsVLLM(t *testing.T) {
+	filter := dto.ChannelFilter{Kind: dto.FilterRequestPath, RequestPath: constant.ClaudeCountTokensPath}
+	for _, channelType := range []int{
+		constant.ChannelTypeVLLM,
+		constant.ChannelTypeSGLang,
+		constant.ChannelTypeAnthropic,
+		constant.ChannelTypeOpenAI,
+	} {
+		ch := &Channel{Type: channelType}
+		ok, failed := ChannelSatisfiesFilters(ch, "glm-4.7-flash", []dto.ChannelFilter{filter})
+		if channelType == constant.ChannelTypeVLLM {
+			require.True(t, ok)
+			require.Empty(t, failed)
+		} else {
+			require.False(t, ok)
+			require.Equal(t, dto.FilterRequestPath, failed)
+		}
+	}
+}

@@ -95,6 +95,9 @@ func channelMatchesFilter(ch *Channel, modelName string, filter dto.ChannelFilte
 		if filter.RequestPath == "" {
 			return true
 		}
+		if filter.RequestPath == constant.ClaudeCountTokensPath && ch.Type != constant.ChannelTypeVLLM {
+			return false
+		}
 		if !constant.IsAdvancedCustomChannel(ch.Type) {
 			return true
 		}

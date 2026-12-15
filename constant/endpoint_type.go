@@ -27,3 +27,6 @@ const (
 	DeepSeekSearchModel = "deepseek-search"
 	DeepSeekFetchModel  = "deepseek-fetch"
 )
+
+// ClaudeCountTokensPath is the Anthropic Messages token-counting endpoint.
+const ClaudeCountTokensPath = "/v1/messages/count_tokens"
