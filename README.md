@@ -6,7 +6,7 @@
 
 ## SurData 部署说明
 
-- 文本协议兼容：已为 vLLM 类型渠道接通 Anthropic `POST /v1/messages/count_tokens`。沿用网关鉴权、模型限制和渠道路由，并按模型映射调用 vLLM 原生计数；该请求不执行生成或推理扣费。上游缺少计数端点时明确返回不支持。已通过本地原生计数转发测试和完整 New API 可执行文件编译。已在 GPU 服务器部署并验证公网 Chat Completions、Responses 和 Messages 的普通与流式调用。已直接验证 vLLM 0.33.0 原生计数端点；本次同时修正公网渠道筛选，最终公网计数结果待部署回归，见[实施计划](PLAN-surdata-text-protocols-20261215.md)。
+- 文本协议兼容：已为 vLLM 类型渠道接通 Anthropic `POST /v1/messages/count_tokens`。沿用网关鉴权、模型限制和渠道路由，并按模型映射调用 vLLM 原生计数；该请求不执行生成或推理扣费。上游缺少计数端点时明确返回不支持。已通过本地原生计数转发测试和完整 New API 可执行文件编译。已在 GPU 服务器部署 `32ea0e7`，并用 `glm-4.7-flash` 验证公网 Chat Completions、Responses 和 Messages 的普通与流式调用，均返回 HTTP 200 并正常结束。Count Tokens 使用 vLLM 0.33.0 原生计数，公网返回 HTTP 200；样例返回的 14 个输入 Token 与同一输入的 Messages 用量一致，计数前后测试 Key 的额度与已用量均未变化，匿名请求返回 401，尝试调用未授权模型返回 403。其他模型和非文本协议未验证，见[实施计划](PLAN-surdata-text-protocols-20261215.md)。
 
 - 基于 New API v1.0.0-rc.52；站点名称、Logo 和 About 通过系统设置管理。
 - 首次访问默认英文；用户手动选择的语言保存在浏览器中。
