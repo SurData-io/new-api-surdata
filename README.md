@@ -382,6 +382,8 @@ See [NOTICE](./NOTICE) and [third-party licenses](./THIRD-PARTY-LICENSES.md) for
 
 已完成本机异步任务、公网提交和轮询、带签名的成片读取以及 HTTP Range 下载联调。原任务可在适配器接管后按已保存的 ComfyUI 任务 ID 继续处理。生产结算价、持续负载、重启后的整机恢复及更多视频规格待验证。
 
+2026-12-17 公网验收使用 AIComing 专用 Key 提交新任务，查询达到 `completed`，以 HTTP 206 分段下载完整的 6,734,500 字节 MP4，SHA-256 与推理节点产物一致。成片为 1344×768、243 帧、24 fps、双声道。百度词元所正式和测试 Key 均验证了模型发现及账号隔离，平台端的视频接入验收仍待确认。
+
 ## 🌟 Star History
 
 <div align="center">
