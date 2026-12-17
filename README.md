@@ -376,6 +376,12 @@ See [NOTICE](./NOTICE) and [third-party licenses](./THIRD-PARTY-LICENSES.md) for
 
 ---
 
+## SurData MiniMax H3 视频服务
+
+本机 H3 INT8 适配服务复用 Hailuo 任务插件和 OpenAI 视频接口。当前支持 768p、10 秒文生有声视频，AIComing 和百度词元所使用独立账号、分组和额度。部署和回滚方式见 [MiniMax H3 部署说明](deploy/minimax-h3/README.md)。
+
+已完成本机异步任务、公网提交和轮询、带签名的成片读取以及 HTTP Range 下载联调。原任务可在适配器接管后按已保存的 ComfyUI 任务 ID 继续处理。生产结算价、持续负载、重启后的整机恢复及更多视频规格待验证。
+
 ## 🌟 Star History
 
 <div align="center">

@@ -104,7 +104,7 @@ export const meta = {
     en: "MiniMax Hailuo video generation (text-to-video, image-to-video, and MiniMax-H3 multimodal reference)",
     zh: "MiniMax 海螺视频生成（文生视频、图生视频、MiniMax-H3 多模态参考生视频）",
   },
-  version: "1.5.0",
+  version: "1.5.1",
   author: { name: "QuantumNous" },
   channelTypes: [35],
   models: H3_MODELS.concat(V1_MODELS),
@@ -820,6 +820,14 @@ export function buildContentRequest(ctx) {
   if (!fileID) {
     const url = h3ArtifactURL(ctx);
     if (!url) throw new Error("artifact_not_found");
+    const taskID = trimmed(ctx.upstreamTaskId);
+    const origin = trimmed(ctx.baseUrl).replace(/\/$/, "");
+    if (/^http:\/\/127\.0\.0\.1:[0-9]{1,5}$/.test(origin) && /^h3_[a-f0-9]{32}$/.test(taskID)) {
+      const prefix = origin + "/artifacts/" + taskID;
+      if (url.startsWith(prefix) && /^\?expires=[0-9]{1,12}&sig=[a-f0-9]{64}$/.test(url.slice(prefix.length))) {
+        return { url: url, method: ctx.clientRequest.method, headers: { Authorization: "Bearer " + ctx.apiKey } };
+      }
+    }
     return { url: url, method: ctx.clientRequest.method, credentialless: true };
   }
   // The gateway resolves its MiniMax file itself and serves the video as the

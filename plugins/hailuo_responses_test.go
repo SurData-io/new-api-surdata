@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
@@ -657,6 +658,36 @@ func TestHailuoH3ArtifactContentProxy(t *testing.T) {
 	pendingArtifacts, err := adaptor.ListArtifacts(pending)
 	require.NoError(t, err)
 	assert.Empty(t, pendingArtifacts)
+}
+
+func TestHailuoH3LocalArtifactUsesOnlyItsOwnChannelCredential(t *testing.T) {
+	plugin := loadHailuoPlugin(t)
+	const taskID = "h3_0123456789abcdef0123456789abcdef"
+	const origin = "http://127.0.0.1:18245"
+	suffix := "/artifacts/" + taskID + "?expires=1798000000&sig=" + strings.Repeat("a", 64)
+	for _, tc := range []struct {
+		name, url string
+		same      bool
+	}{
+		{"assigned upstream", origin + suffix, true},
+		{"different upstream", "http://127.0.0.1:18246" + suffix, false},
+		{"different task", origin + strings.Replace(suffix, taskID, "h3_"+strings.Repeat("f", 32), 1), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result := callHailuoHook(t, plugin, "buildContentRequest", map[string]any{
+				"artifactKey": "video", "baseUrl": origin, "apiKey": "test-key", "upstreamTaskId": taskID,
+				"clientRequest": map[string]any{"method": "GET"},
+				"data":          map[string]any{"task": map[string]any{"content": map[string]any{"url": tc.url}}},
+			})
+			if tc.same {
+				assert.Equal(t, map[string]any{"Authorization": "Bearer test-key"}, result["headers"])
+				assert.NotContains(t, result, "credentialless")
+			} else {
+				assert.Equal(t, true, result["credentialless"])
+				assert.NotContains(t, result, "headers")
+			}
+		})
+	}
 }
 
 // The /v2 create response carries only task_id, without the /v1 base_resp envelope.
