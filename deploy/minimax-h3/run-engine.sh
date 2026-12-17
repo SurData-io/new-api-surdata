@@ -60,6 +60,7 @@ trap finish EXIT
 trap 'exit 143' TERM INT
 test -s "$runtime/channel-key"
 test -s "$runtime/workflow.json"
+test -s "$runtime/video-config.json"
 test -d "$stage/core"
 test -d "$stage/deps"
 mkdir -p "$runtime/output" "$runtime/profile"
@@ -94,7 +95,7 @@ else
     engine_started=1
 fi
 python3 -u "$stack/server.py" --state "$runtime/state" --output "$runtime/output" \
-    --workflow "$runtime/workflow.json" --key-file "$runtime/channel-key" &
+    --workflow "$runtime/workflow.json" --key-file "$runtime/channel-key" --video-config "$runtime/video-config.json" &
 backend_pid=$!
 for _ in {1..55}; do
     if curl -fsS --max-time 2 http://127.0.0.1:18245/healthz >/dev/null 2>&1; then

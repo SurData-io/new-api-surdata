@@ -62,7 +62,7 @@ func TestHailuoUsageProfilesPerModel(t *testing.T) {
 		{
 			models:      []string{"MiniMax-H3"},
 			fields:      []string{"input_images", "input_video_seconds", "resolution", "seconds"},
-			resolutions: []string{"768P", "2K"},
+			resolutions: []string{"480P", "768P", "2K"},
 		},
 		{
 			models:      []string{"MiniMax-H3-Max"},
@@ -350,7 +350,7 @@ func TestHailuoH3RejectsOutOfContractRequests(t *testing.T) {
 		{"duration below the minimum", map[string]any{"prompt": "p", "duration": 3}, "duration must be an integer between 4 and 15"},
 		{"duration above the maximum", map[string]any{"prompt": "p", "duration": 16}, "duration must be an integer between 4 and 15"},
 		{"fractional duration", map[string]any{"prompt": "p", "duration": 5.5}, "duration must be an integer between 4 and 15"},
-		{"unsupported resolution", map[string]any{"prompt": "p", "size": "1080P"}, "resolution must be 768P or 2K"},
+		{"unsupported resolution", map[string]any{"prompt": "p", "size": "1080P"}, "resolution must be 480P or 768P or 2K"},
 		{"too many frame images", map[string]any{"prompt": "p", "images": []any{"a.png", "b.png", "c.png"}}, "at most 2 frame images"},
 		{"media without text", map[string]any{"images": []any{"a.png"}}, "requires a non-empty text item"},
 		{"content is not an array", map[string]any{"prompt": "p", "metadata": map[string]any{"content": "nope"}}, "metadata.content must be an array"},
@@ -688,6 +688,26 @@ func TestHailuoH3LocalArtifactUsesOnlyItsOwnChannelCredential(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestHailuoLocalDefaultsAgreeBetweenSubmitAndPricing(t *testing.T) {
+	plugin := loadHailuoPlugin(t)
+	ctx := map[string]any{
+		"baseUrl":       "http://127.0.0.1:18245",
+		"upstreamModel": "MiniMax-H3",
+		"channelOther":  `{"surdata_h3":{"default_seconds":10,"default_resolution":"768P"}}`,
+		"requestBody":   map[string]any{"prompt": "A quiet harbor"},
+	}
+	submit := callHailuoHook(t, plugin, "buildSubmitRequest", ctx)
+	body := submit["body"].(map[string]any)
+	facts := callHailuoHook(t, plugin, "extractUsage", ctx)
+	assert.Equal(t, body["duration"], facts["seconds"])
+	assert.Equal(t, body["resolution"], facts["resolution"])
+	assert.Equal(t, float64(10), facts["seconds"])
+	assert.Equal(t, "768P", facts["resolution"])
+	ctx["baseUrl"] = "https://api.minimax.example"
+	facts = callHailuoHook(t, plugin, "extractUsage", ctx)
+	assert.Equal(t, float64(5), facts["seconds"])
 }
 
 // The /v2 create response carries only task_id, without the /v1 base_resp envelope.

@@ -12,7 +12,7 @@ const RESOLUTION_DESCRIPTION = { en: "Output video resolution", zh: "输出视�
 const H3_USAGE_SCHEMA = {
   seconds: VIDEO_SECONDS_FIELD,
   resolution: {
-    enum: ["768P", "2K"],
+    enum: ["480P", "768P", "2K"],
     description: RESOLUTION_DESCRIPTION,
   },
   // Input image count (estimated at submit, actual on completion).
@@ -66,7 +66,7 @@ const H3_MODEL = "MiniMax-H3";
 // The models of that API, their resolutions from the cheapest to the dearest
 // (platform.minimax.io/docs/api-reference/video-generation-v2-create).
 const H3_SPECS = {
-  "MiniMax-H3": { minDuration: 4, resolutions: ["768P", "2K"] },
+  "MiniMax-H3": { minDuration: 4, resolutions: ["480P", "768P", "2K"] },
   "MiniMax-H3-Max": { minDuration: 5, resolutions: ["480P", "768P"] },
 };
 const H3_MODELS = Object.keys(H3_SPECS);
@@ -104,7 +104,7 @@ export const meta = {
     en: "MiniMax Hailuo video generation (text-to-video, image-to-video, and MiniMax-H3 multimodal reference)",
     zh: "MiniMax 海螺视频生成（文生视频、图生视频、MiniMax-H3 多模态参考生视频）",
   },
-  version: "1.5.1",
+  version: "1.5.2",
   author: { name: "QuantumNous" },
   channelTypes: [35],
   models: H3_MODELS.concat(V1_MODELS),
@@ -466,9 +466,30 @@ function h3Ratio(req, content) {
 // protocols build from prompt, images, size and metadata, with defaults, or a
 // native body's own. MiniMax checks a native body; a duration or resolution
 // it leaves out or the plugin cannot read is reserved at the dearest.
-function h3Request(req, model) {
+function h3LocalDefaults(ctx, model) {
+  if (model !== H3_MODEL || !/^http:\/\/127\.0\.0\.1:[0-9]{1,5}\/?$/.test(ctx.baseUrl || "")) return null;
+  let config;
+  try {
+    config = plainObject(JSON.parse(ctx.channelOther || "{}"));
+  } catch {
+    return null;
+  }
+  return config && plainObject(config.surdata_h3);
+}
+
+function h3Request(req, model, defaults) {
   const body = req.vendorBody;
-  if (!body) return { content: h3Content(req), duration: h3Duration(req.duration, model), resolution: h3Resolution(req, model) };
+  if (!body || defaults) {
+    const source = body || req;
+    const metadata = Object.assign({}, source.metadata);
+    if (!metadata.resolution && !source.resolution && !source.size && defaults) metadata.resolution = defaults.default_resolution;
+    const duration = source.duration === undefined && defaults ? defaults.default_seconds : source.duration;
+    return {
+      content: body ? validateH3Content(body.content) : h3Content(req),
+      duration: h3Duration(duration, model),
+      resolution: h3Resolution(Object.assign({}, source, { metadata }), model),
+    };
+  }
   const missing = body.duration === undefined || body.duration === null || body.duration === "";
   const resolutions = H3_SPECS[model].resolutions;
   const resolution = trimmed(body.resolution).toUpperCase();
@@ -658,10 +679,11 @@ export function buildSubmitRequest(ctx) {
   const model = ctx.upstreamModel;
   const metadata = req.metadata || {};
   if (isH3(model)) {
-    const h3 = h3Request(req, model);
+    const defaults = h3LocalDefaults(ctx, model);
+    const h3 = h3Request(req, model, defaults);
     const content = h3.content;
     const h3Body = req.vendorBody
-      ? Object.assign({}, req.vendorBody, { model: model })
+      ? Object.assign({}, req.vendorBody, { model: model }, defaults ? { resolution: h3.resolution, duration: h3.duration } : {})
       : Object.assign(
           { model: model, content: content, resolution: h3.resolution, duration: h3.duration, ratio: h3Ratio(req, content) },
           definedFields(metadata, H3_METADATA_FIELDS)
@@ -721,7 +743,7 @@ export function extractUsage(ctx) {
   const req = ctx.requestBody || {};
   const model = ctx.upstreamModel || req.model;
   if (isH3(model)) {
-    const h3 = h3Request(req, model);
+    const h3 = h3Request(req, model, h3LocalDefaults(ctx, model));
     const content = h3.content;
     return {
       seconds: h3.duration,

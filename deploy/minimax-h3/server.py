@@ -13,6 +13,7 @@ import sqlite3
 import threading
 import time
 from contextlib import closing
+from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import URLError
@@ -22,8 +23,10 @@ from urllib.request import Request, urlopen
 
 TASK_ID = r"h3_[0-9a-f]{32}"
 MODEL = "MiniMax-H3"
-DURATION = 10
-RESOLUTION = "768P"
+FPS = 24
+FRAME_GRID = 17
+FRAME_OFFSET = 5
+MIN_GENERATION_FRAMES = 124
 MAX_ACTIVE = 2
 RETRY_AFTER = 60
 MEDIA_LIFETIME = 24 * 3600
@@ -37,16 +40,59 @@ class APIError(Exception):
         self.status = status
 
 
+@dataclass(frozen=True)
+class VideoProfile:
+    width: int
+    height: int
+    min_seconds: int
+    max_seconds: int
+
+
+@dataclass(frozen=True)
+class VideoConfig:
+    default_seconds: int
+    default_resolution: str
+    profiles: dict[str, VideoProfile]
+
+    @classmethod
+    def load(cls, filename):
+        data = json.loads(filename.read_text(encoding="utf-8"))
+        profiles = {name: VideoProfile(**profile) for name, profile in data.pop("profiles").items()}
+        config = cls(profiles=profiles, **data)
+        heights = {"480P": 480, "768P": 768, "2K": 1152}
+        for name, profile in profiles.items():
+            if (
+                profile.height != heights.get(name)
+                or type(profile.width) is not int
+                or profile.width % 32 != 0
+                or abs(profile.width / profile.height - 16 / 9) > 0.1
+                or type(profile.min_seconds) is not int
+                or type(profile.max_seconds) is not int
+                or not 4 <= profile.min_seconds <= profile.max_seconds <= 15
+            ):
+                raise ValueError(f"Invalid H3 profile: {name}")
+        config.resolve(config.default_resolution, config.default_seconds)
+        return config
+
+    def resolve(self, resolution, seconds):
+        name = str(self.default_resolution if resolution is None else resolution).upper()
+        duration = self.default_seconds if seconds is None else seconds
+        profile = self.profiles.get(name)
+        if profile is None:
+            raise APIError(400, "Available resolutions: " + ", ".join(self.profiles))
+        if type(duration) is not int or not profile.min_seconds <= duration <= profile.max_seconds:
+            raise APIError(400, f"{name} duration must be an integer from {profile.min_seconds} to {profile.max_seconds} seconds")
+        return name, duration, profile
+
+
 def read_prompt(payload):
     if not isinstance(payload, dict):
         raise APIError(400, "Expected a JSON object")
     if (
         str(payload.get("model", "")).lower() != MODEL.lower()
-        or str(payload.get("resolution", "")).upper() != RESOLUTION
-        or payload.get("duration") != DURATION
         or payload.get("ratio", "16:9") not in ("16:9", "adaptive")
     ):
-        raise APIError(400, "Supported: MiniMax-H3, 768P, 10 seconds, landscape")
+        raise APIError(400, "Supported: MiniMax-H3, landscape")
     content = payload.get("content")
     if not isinstance(content, list) or not content:
         raise APIError(400, "Text content is required")
@@ -59,6 +105,24 @@ def read_prompt(payload):
     if not prompt or len(prompt) > 5000:
         raise APIError(400, "Text must contain 1 to 5000 characters")
     return prompt
+
+
+def configure_workflow(graph, width, height, duration):
+    nodes = graph["prompt"]
+    frames = duration * FPS
+    target = max(frames, MIN_GENERATION_FRAMES)
+    length = target + (FRAME_OFFSET - target) % FRAME_GRID
+    nodes["140:131"]["inputs"].update(width=width, height=height, length=length)
+    video = nodes["140:130"]["inputs"]
+    nodes["201"] = {
+        "class_type": "ImageFromBatch",
+        "inputs": {"image": video["images"], "batch_index": 0, "length": frames},
+    }
+    nodes["202"] = {
+        "class_type": "TrimAudioDuration",
+        "inputs": {"audio": video["audio"], "start_index": 0, "duration": duration},
+    }
+    video.update(images=["201", 0], audio=["202", 0])
 
 
 def media_range(value, size):
@@ -74,18 +138,18 @@ def media_range(value, size):
 
 
 class Backend:
-    def __init__(self, state, output, workflow, engine, origin, secret):
+    def __init__(self, state, output, workflow, engine, origin, secret, video_config):
         self.database = state / "jobs.sqlite3"
         self.output = output.resolve()
         self.workflow = workflow.read_text(encoding="utf-8")
         nodes = json.loads(self.workflow)["prompt"]
-        video = nodes["140:131"]["inputs"]
+        self.video_config = video_config
         if (
-            (video["width"], video["height"], video["length"]) != (1344, 768, 243)
+            nodes["140:130"]["inputs"]["fps"] != FPS
             or nodes["140:124"]["inputs"]["steps"] != 16
             or nodes["200"]["inputs"]["selection"] != "sol-attn"
         ):
-            raise ValueError("Expected the validated 768P H3 workflow")
+            raise ValueError("Expected the validated 24 fps H3 workflow")
         self.engine = engine
         self.origin = origin
         self.secret = secret
@@ -97,6 +161,16 @@ class Backend:
                 "prompt TEXT NOT NULL, status TEXT NOT NULL, created INTEGER NOT NULL, "
                 "updated INTEGER NOT NULL, upstream TEXT, output TEXT, error TEXT)"
             )
+            legacy_columns = {
+                "duration": "INTEGER NOT NULL DEFAULT 10",
+                "resolution": "TEXT NOT NULL DEFAULT '768P'",
+                "width": "INTEGER NOT NULL DEFAULT 1344",
+                "height": "INTEGER NOT NULL DEFAULT 768",
+            }
+            columns = {row[1] for row in db.execute("PRAGMA table_info(jobs)")}
+            for name, definition in legacy_columns.items():
+                if name not in columns:
+                    db.execute(f"ALTER TABLE jobs ADD COLUMN {name} {definition}")
             db.execute(
                 "UPDATE jobs SET status='failed', error='Interrupted before ComfyUI acceptance', "
                 "updated=? WHERE status='running' AND upstream IS NULL",
@@ -108,7 +182,9 @@ class Backend:
         db.row_factory = sqlite3.Row
         return db
 
-    def enqueue(self, prompt):
+    def enqueue(self, payload):
+        prompt = read_prompt(payload)
+        resolution, duration, profile = self.video_config.resolve(payload.get("resolution"), payload.get("duration"))
         task_id = "h3_" + secrets.token_hex(16)
         now = int(time.time())
         with closing(self.connect()) as db, db:
@@ -119,8 +195,9 @@ class Backend:
             if shutil.disk_usage(self.output).free < MIN_FREE:
                 raise APIError(503, "Video storage is temporarily unavailable")
             db.execute(
-                "INSERT INTO jobs (id,prompt,status,created,updated) VALUES (?,?,'queued',?,?)",
-                (task_id, prompt, now, now),
+                "INSERT INTO jobs (id,prompt,status,created,updated,resolution,duration,width,height) "
+                "VALUES (?,?,'queued',?,?,?,?,?,?)",
+                (task_id, prompt, now, now, resolution, duration, profile.width, profile.height),
             )
         self.awake.set()
         return task_id
@@ -162,6 +239,7 @@ class Backend:
         upstream = job["upstream"]
         if upstream is None:
             graph = json.loads(self.workflow)
+            configure_workflow(graph, job["width"], job["height"], job["duration"])
             nodes = graph["prompt"]
             nodes["140:131"]["inputs"]["prompt"] = job["prompt"]
             nodes["140:129"]["inputs"]["noise_seed"] = secrets.randbits(63)
@@ -235,11 +313,11 @@ class Backend:
 
     def query(self, task_id):
         job = self.get(task_id)
-        task = {"id": task_id, "status": job["status"], "resolution": RESOLUTION, "duration": DURATION}
+        task = {"id": task_id, "status": job["status"], "resolution": job["resolution"], "duration": job["duration"]}
         if job["status"] == "succeeded":
             expiry = job["updated"] + MEDIA_LIFETIME
             task["content"] = {"url": f"{self.origin}/artifacts/{task_id}?expires={expiry}&sig={self.signature(task_id, expiry)}"}
-            task["usage"] = {"output_seconds": DURATION}
+            task["usage"] = {"output_seconds": job["duration"]}
         elif job["error"]:
             task["error"] = {"message": job["error"]}
         return {"task": task}
@@ -274,8 +352,8 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
             if not 1 <= length <= 65536:
                 raise APIError(413, "Request size is out of range")
-            prompt = read_prompt(json.loads(self.rfile.read(length)))
-            self.json_response(200, {"task_id": self.server.backend.enqueue(prompt)})
+            payload = json.loads(self.rfile.read(length))
+            self.json_response(200, {"task_id": self.server.backend.enqueue(payload)})
         except (ValueError, UnicodeError):
             self.fail(APIError(400, "Invalid JSON request"))
         except APIError as error:
@@ -363,7 +441,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for field in ("state", "output", "workflow", "key-file"):
+    for field in ("state", "output", "workflow", "key-file", "video-config"):
         parser.add_argument("--" + field, required=True, type=Path)
     parser.add_argument("--port", type=int, default=18245)
     parser.add_argument("--comfy-port", type=int, default=18188)
@@ -376,8 +454,9 @@ def main():
     if len(secret) < 32:
         raise ValueError("A channel credential of at least 32 bytes is required")
     origin = f"http://127.0.0.1:{args.port}"
+    config = VideoConfig.load(args.video_config)
     with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:
-        server.backend = Backend(args.state, args.output, args.workflow, f"http://127.0.0.1:{args.comfy_port}", origin, secret)
+        server.backend = Backend(args.state, args.output, args.workflow, f"http://127.0.0.1:{args.comfy_port}", origin, secret, config)
         threading.Thread(target=server.backend.work, name="h3-worker", daemon=True).start()
         server.serve_forever()
 
