@@ -19,6 +19,7 @@ import (
 
 const (
 	surVideoPrefix = "/survideo"
+	surVideoAssets = "/assets"
 	surVideoTasks  = "/api/v3/contents/generations/tasks"
 	surVideoModel  = "doubao-seedance-2-5-260628"
 )
@@ -111,22 +112,31 @@ func registerSurVideoRoutes(router *gin.Engine, upstream *url.URL, key string, a
 	}
 
 	tasks := router.Group(surVideoPrefix, middleware.RouteTag("relay"), auth)
-	handleTask := func(c *gin.Context) {
-		user := c.GetInt("id")
-		if user <= 0 || !allowed(c) {
-			c.JSON(http.StatusForbidden, gin.H{"error": gin.H{"code": "AccessDenied", "message": "Video generation model is unavailable for this API key"}})
-			return
+	handleOwned := func(resource string) gin.HandlerFunc {
+		return func(c *gin.Context) {
+			user := c.GetInt("id")
+			if user <= 0 || !allowed(c) {
+				c.JSON(http.StatusForbidden, gin.H{"error": gin.H{"code": "AccessDenied", "message": "Video generation model is unavailable for this API key"}})
+				return
+			}
+			path := resource
+			if id := c.Param("id"); id != "" {
+				path += "/" + id
+			}
+			forward(c, path, strconv.Itoa(user))
 		}
-		path := surVideoTasks
-		if id := c.Param("id"); id != "" {
-			path += "/" + id
-		}
-		forward(c, path, strconv.Itoa(user))
 	}
+	handleTask := handleOwned(surVideoTasks)
 	tasks.POST(surVideoTasks, middleware.SystemPerformanceCheck(), middleware.ModelRequestRateLimit(), handleTask)
 	tasks.GET(surVideoTasks, handleTask)
 	tasks.GET(surVideoTasks+"/:id", handleTask)
 	tasks.DELETE(surVideoTasks+"/:id", handleTask)
+
+	handleAsset := handleOwned(surVideoAssets)
+	tasks.POST(surVideoAssets, middleware.SystemPerformanceCheck(), middleware.ModelRequestRateLimit(), handleAsset)
+	tasks.GET(surVideoAssets+"/:id", handleAsset)
+	tasks.HEAD(surVideoAssets+"/:id", handleAsset)
+	tasks.DELETE(surVideoAssets+"/:id", handleAsset)
 
 	download := func(c *gin.Context) {
 		forward(c, "/mock-media/"+c.Param("key")+"/"+c.Param("file"), "")

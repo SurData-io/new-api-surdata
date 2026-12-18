@@ -19,7 +19,7 @@ func TestSurVideoPilotForwarding(t *testing.T) {
 		if r.Header.Get("Cookie") != "" || r.Header.Get("Authorization") == "Bearer test-user" {
 			t.Error("client credentials reached upstream")
 		}
-		if strings.HasPrefix(r.URL.Path, surVideoTasks) {
+		if strings.HasPrefix(r.URL.Path, surVideoTasks) || strings.HasPrefix(r.URL.Path, surVideoAssets) {
 			if r.Header.Get("Authorization") != "Bearer bridge-secret" {
 				t.Error("upstream gateway authentication missing")
 			}
@@ -64,6 +64,11 @@ func TestSurVideoPilotForwarding(t *testing.T) {
 		{"cancel or delete", "DELETE", surVideoTasks + id, "", "", "101", true, false, false, 200},
 		{"missing key", "GET", surVideoTasks, "", "", "", false, false, false, 401},
 		{"model denied", "GET", surVideoTasks, "", "", "", true, true, false, 403},
+		{"asset import", "POST", surVideoAssets, "kind=image&project=test", "asset bytes", "101", true, false, false, 200},
+		{"asset export with range", "GET", surVideoAssets + "/ast-test", "", "", "101", true, false, true, 206},
+		{"asset delete", "DELETE", surVideoAssets + "/ast-test", "", "", "101", true, false, false, 200},
+		{"anonymous asset export", "GET", surVideoAssets + "/ast-test", "", "", "", false, false, false, 401},
+		{"asset channel denied", "POST", surVideoAssets, "kind=image&project=test", "asset bytes", "", true, true, false, 403},
 		{"head download", "HEAD", media, "", "", "", false, false, false, 200},
 		{"partial download", "GET", media, "", "", "", false, false, true, 206},
 	} {
