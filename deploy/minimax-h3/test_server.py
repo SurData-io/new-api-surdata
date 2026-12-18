@@ -1,10 +1,13 @@
 import json
+import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from dataclasses import replace
 from unittest.mock import patch
 
-from server import APIError, Backend, VideoConfig, configure_workflow, media_range
+from server import APIError, Backend, VideoConfig, align_canvas, configure_workflow, crop_video, media_range
 
 
 class H3RecoveryTest(unittest.TestCase):
@@ -17,6 +20,52 @@ class H3RecoveryTest(unittest.TestCase):
             settings.resolve("768p", 94)
         with self.assertRaises(APIError):
             settings.resolve("2K", 10)
+
+    def test_custom_sizes_are_aligned_at_inference_only(self):
+        base = VideoConfig.load(Path(__file__).with_name("video-config.example.json"))
+        settings = replace(base, custom_dimensions=True)
+        for name, target, canvas in (
+            ("720p", (1280, 720), (1280, 736)),
+            ("4K", (3840, 2160), (3840, 2176)),
+            ("2160x3840", (2160, 3840), (2176, 3840)),
+            ("721x407", (721, 407), (736, 416)),
+            ("480p", (832, 480), (832, 480)),
+        ):
+            with self.subTest(name=name):
+                _, duration, profile = settings.resolve(name, 4)
+                self.assertEqual(duration, 4)
+                self.assertEqual((profile.width, profile.height), target)
+                self.assertEqual(tuple(map(align_canvas, target)), canvas)
+        for wrong in ("3841x100", "3840x2177", "3840x3840", "0x480", "broken"):
+            with self.subTest(wrong=wrong), self.assertRaises(APIError):
+                settings.resolve(wrong, 4)
+        with self.assertRaises(APIError):
+            base.resolve("1280x720", 4)
+
+    def test_crop_keeps_exact_odd_and_even_geometry_and_audio(self):
+        ffmpeg = os.environ.get("SURVIDEO_TEST_FFMPEG")
+        ffprobe = os.environ.get("SURVIDEO_TEST_FFPROBE")
+        if not ffmpeg or not ffprobe:
+            self.skipTest("FFmpeg and FFprobe are required for encoded crop verification")
+        with tempfile.TemporaryDirectory() as directory:
+            for width, height, output_format in ((1280, 720, "yuv420p"), (721, 407, "yuv444p"), (3840, 2160, "yuv420p")):
+                with self.subTest(width=width, height=height):
+                    path = Path(directory) / f"{width}x{height}.mp4"
+                    canvas = f"{align_canvas(width)}x{align_canvas(height)}"
+                    subprocess.run([
+                        ffmpeg, "-v", "error", "-f", "lavfi", "-i", f"color=blue:s={canvas}:r=24",
+                        "-f", "lavfi", "-i", "sine=frequency=440", "-t", "0.25",
+                        "-c:v", "libx264", "-threads", "2", "-c:a", "aac", str(path),
+                    ], check=True, capture_output=True)
+                    crop_video(path, width, height, ffmpeg)
+                    streams = json.loads(subprocess.check_output([
+                        ffprobe, "-v", "error", "-show_entries",
+                        "stream=codec_type,codec_name,width,height,pix_fmt,nb_frames", "-of", "json", str(path),
+                    ]))["streams"]
+                    video, audio = streams
+                    self.assertEqual((video["width"], video["height"], video["pix_fmt"]), (width, height, output_format))
+                    self.assertEqual(int(video["nb_frames"]), 6)
+                    self.assertEqual(audio["codec_name"], "aac")
 
     def test_workflow_pads_generation_and_cuts_audio_and_video_to_duration(self):
         for width, height, duration, padded in ((832, 480, 4, 124), (1344, 768, 15, 362)):

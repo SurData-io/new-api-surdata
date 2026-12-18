@@ -690,6 +690,20 @@ func TestHailuoH3LocalArtifactUsesOnlyItsOwnChannelCredential(t *testing.T) {
 	}
 }
 
+func TestHailuoMigratesSignedArtifactToConfiguredLocalAdapter(t *testing.T) {
+	plugin := loadHailuoPlugin(t)
+	const id = "h3_0123456789abcdef0123456789abcdef"
+	path := "/artifacts/" + id + "?expires=1798000000&sig=" + strings.Repeat("a", 64)
+	response := callHailuoHook(t, plugin, "buildContentRequest", map[string]any{
+		"artifactKey": "video", "baseUrl": "http://127.0.0.1:18249", "apiKey": "test-key", "upstreamTaskId": id,
+		"channelOther":  `{"surdata_h3":{"legacy_artifact_origin":"http://127.0.0.1:18245"}}`,
+		"clientRequest": map[string]any{"method": "GET"},
+		"data":          map[string]any{"task": map[string]any{"content": map[string]any{"url": "http://127.0.0.1:18245" + path}}},
+	})
+	assert.Equal(t, "http://127.0.0.1:18249"+path, response["url"])
+	assert.Equal(t, map[string]any{"Authorization": "Bearer test-key"}, response["headers"])
+}
+
 func TestHailuoLocalDefaultsAgreeBetweenSubmitAndPricing(t *testing.T) {
 	plugin := loadHailuoPlugin(t)
 	ctx := map[string]any{
@@ -808,6 +822,44 @@ func TestHailuoLegacyOpenAIVideo(t *testing.T) {
 	delete(body, "prompt")
 	_, err = plugin.Engine.CallPath(t.Context(), "native", []string{"createLegacyOpenAIVideo"}, ctx)
 	require.ErrorContains(t, err, "requires a prompt or a media input")
+}
+
+func TestHailuoSelfHostedCustomDimensions(t *testing.T) {
+	plugin := loadHailuoPlugin(t)
+	for _, tc := range []struct {
+		value, resolution, billing string
+	}{
+		{"720p", "720P", "768P"},
+		{"721x407", "721x407", "480P"},
+		{"2160x3840", "2160x3840", "2K"},
+		{"4K", "4K", "2K"},
+	} {
+		t.Run(tc.value, func(t *testing.T) {
+			ctx := map[string]any{
+				"baseUrl": "http://127.0.0.1:18249", "upstreamModel": "MiniMax-H3",
+				"channelOther": `{"surdata_h3":{"custom_dimensions":true,"default_seconds":10,"default_resolution":"768P"}}`,
+				"requestBody":  map[string]any{"model": "MiniMax-H3", "prompt": "A lantern", "size": tc.value, "duration": 4},
+			}
+			request := callHailuoHook(t, plugin, "buildSubmitRequest", ctx)
+			assert.Equal(t, tc.resolution, request["body"].(map[string]any)["resolution"])
+			facts := callHailuoHook(t, plugin, "extractUsage", ctx)
+			assert.Equal(t, tc.billing, facts["resolution"])
+			completed := callHailuoHook(t, plugin, "extractUsageOnComplete", nil, nil,
+				map[string]any{"task": map[string]any{"resolution": tc.resolution}})
+			assert.Equal(t, tc.billing, completed["resolution"])
+			if tc.value == "721x407" {
+				value, err := plugin.Engine.CallPath(t.Context(), "native", []string{"legacyOpenAIVideo"},
+					map[string]any{"artifacts": map[string]any{"video": map[string]any{"url": "https://gateway.example/file"}}},
+					map[string]any{"task_id": "task_public", "status": "SUCCESS", "data": map[string]any{"task": map[string]any{
+						"model": "MiniMax-H3", "width": 721, "height": 407, "resolution": tc.resolution,
+					}}})
+				require.NoError(t, err)
+				response := decodePluginValue(t, value)
+				assert.Equal(t, "721x407", response["size"])
+				assert.Equal(t, map[string]any{"width": float64(721), "height": float64(407), "video_url": "https://gateway.example/file"}, response["metadata"])
+			}
+		})
+	}
 }
 
 // A New API channel reaches this plugin on another gateway. The downstream

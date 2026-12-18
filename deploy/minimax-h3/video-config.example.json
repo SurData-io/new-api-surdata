@@ -1,6 +1,7 @@
 {
   "default_seconds": 10,
   "default_resolution": "768P",
+  "custom_dimensions": false,
   "profiles": {
     "480P": {"width": 832, "height": 480, "min_seconds": 4, "max_seconds": 15},
     "768P": {"width": 1344, "height": 768, "min_seconds": 4, "max_seconds": 15}

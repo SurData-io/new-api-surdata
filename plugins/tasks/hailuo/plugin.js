@@ -104,7 +104,7 @@ export const meta = {
     en: "MiniMax Hailuo video generation (text-to-video, image-to-video, and MiniMax-H3 multimodal reference)",
     zh: "MiniMax 海螺视频生成（文生视频、图生视频、MiniMax-H3 多模态参考生视频）",
   },
-  version: "1.5.3",
+  version: "1.5.4",
   author: { name: "QuantumNous" },
   channelTypes: [35],
   models: H3_MODELS.concat(V1_MODELS),
@@ -317,11 +317,24 @@ function h3Duration(raw, model) {
   return seconds;
 }
 
-function h3Resolution(req, model) {
+const H3_LOCAL_RESOLUTIONS = ["480P", "720P", "768P", "1080P", "2K", "1440P", "4K"];
+
+function h3Resolution(req, model, defaults) {
   const metadata = req.metadata || {};
   const raw = trimmed(metadata.resolution) || trimmed(req.resolution) || trimmed(req.size);
   if (!raw) return "768P";
   const value = raw.toUpperCase();
+  if (defaults && defaults.custom_dimensions === true) {
+    if (H3_LOCAL_RESOLUTIONS.includes(value)) return value;
+    const size = /^([1-9][0-9]{0,3})X([1-9][0-9]{0,3})$/.exec(value);
+    if (!size) throw new Error("MiniMax-H3 resolution must be a named resolution or WIDTHxHEIGHT");
+    const width = Math.ceil(Number(size[1]) / 32) * 32;
+    const height = Math.ceil(Number(size[2]) / 32) * 32;
+    if (Math.max(width, height) > 3840 || width * height > 3840 * 2176) {
+      throw new Error("Requested dimensions exceed the configured H3 canvas limit");
+    }
+    return size[1] + "x" + size[2];
+  }
   const resolutions = H3_SPECS[model].resolutions;
   for (const resolution of resolutions) {
     if (value.includes(resolution.replace("P", ""))) return resolution;
@@ -489,7 +502,7 @@ function h3Request(req, model, defaults) {
     return {
       content: body ? validateH3Content(body.content) : h3Content(req),
       duration: h3Duration(duration, model),
-      resolution: h3Resolution(Object.assign({}, source, { metadata }), model),
+      resolution: h3Resolution(Object.assign({}, source, { metadata }), model, defaults),
     };
   }
   const missing = body.duration === undefined || body.duration === null || body.duration === "";
@@ -617,7 +630,9 @@ export const native = {
     const body = ctx.body && plainObject(ctx.body.value);
     if (body && body.model) output.model = body.model;
     const video = ctx.artifacts && ctx.artifacts.video;
-    if (output.status === "completed" && video && video.url) output.metadata = { video_url: video.url };
+    if (output.status === "completed" && video && video.url) {
+      output.metadata = Object.assign({}, output.metadata, { video_url: video.url });
+    }
     if (output.status === "failed" && !output.error) {
       output.error = { code: "video_generation_failed", message: task.fail_reason || "video generation failed" };
     }
@@ -762,6 +777,19 @@ export function parseSubmitResponse(ctx, resp) {
   return { taskId: body.task_id, taskData: body };
 }
 
+// Keep usage facts in the same three billing buckets as the original H3
+// declarations. The task and the file still report the exact output dimensions.
+function h3BillingResolution(resolution) {
+  if (["480P", "768P", "2K"].includes(resolution)) return resolution;
+  if (resolution === "720P") return "768P";
+  if (H3_LOCAL_RESOLUTIONS.includes(resolution)) return "2K";
+  const size = /^([1-9][0-9]{0,3})[xX]([1-9][0-9]{0,3})$/.exec(resolution);
+  if (!size) return "";
+  const area = Math.ceil(Number(size[1]) / 32) * Math.ceil(Number(size[2]) / 32) * 32 * 32;
+  if (area <= 832 * 480) return "480P";
+  return area <= 1344 * 768 ? "768P" : "2K";
+}
+
 export function extractUsage(ctx) {
   if (ctx.usagePurpose === "billing_ratios") return null;
   const req = ctx.requestBody || {};
@@ -771,7 +799,7 @@ export function extractUsage(ctx) {
     const content = h3.content;
     return {
       seconds: h3.duration,
-      resolution: h3.resolution,
+      resolution: h3BillingResolution(h3.resolution),
       input_images: content.filter(function (item) {
         return item && item.type === "image_url";
       }).length,
@@ -869,9 +897,14 @@ export function buildContentRequest(ctx) {
     const taskID = trimmed(ctx.upstreamTaskId);
     const origin = trimmed(ctx.baseUrl).replace(/\/$/, "");
     if (/^http:\/\/127\.0\.0\.1:[0-9]{1,5}$/.test(origin) && /^h3_[a-f0-9]{32}$/.test(taskID)) {
-      const prefix = origin + "/artifacts/" + taskID;
-      if (url.startsWith(prefix) && /^\?expires=[0-9]{1,12}&sig=[a-f0-9]{64}$/.test(url.slice(prefix.length))) {
-        return { url: url, method: ctx.clientRequest.method, headers: { Authorization: "Bearer " + ctx.apiKey } };
+      const path = "/artifacts/" + taskID;
+      const prefix = origin + path;
+      const config = h3LocalDefaults(ctx, H3_MODEL) || {};
+      const previous = trimmed(config.legacy_artifact_origin);
+      const previousPrefix = /^http:\/\/127\.0\.0\.1:[0-9]{1,5}$/.test(previous) ? previous + path : "";
+      const from = url.startsWith(prefix) ? prefix : previousPrefix;
+      if (from && url.startsWith(from) && /^\?expires=[0-9]{1,12}&sig=[a-f0-9]{64}$/.test(url.slice(from.length))) {
+        return { url: prefix + url.slice(from.length), method: ctx.clientRequest.method, headers: { Authorization: "Bearer " + ctx.apiKey } };
       }
     }
     return { url: url, method: ctx.clientRequest.method, credentialless: true };
@@ -909,7 +942,8 @@ export function extractUsageOnComplete(_task, _taskResult, body) {
   if (h3Task) {
     const resolution = trimmed(h3Task.resolution).toUpperCase();
     const facts = {};
-    if (["480P", "768P", "2K"].includes(resolution)) facts.resolution = resolution;
+    const billingResolution = h3BillingResolution(resolution);
+    if (billingResolution) facts.resolution = billingResolution;
     const usage = h3Task.usage && typeof h3Task.usage === "object" && !Array.isArray(h3Task.usage) ? h3Task.usage : {};
     const fields = [
       { key: "seconds", value: usage.output_seconds, minimum: H3_MIN_DURATION, maximum: H3_MAX_DURATION, integer: false },
@@ -1007,6 +1041,13 @@ const legacyRenderers = {
       created_at: task.created_at,
     };
     if (task.updated_at) output.completed_at = task.updated_at;
+    const h3Task = h3QueryTask(task.data);
+    if (h3Task && Number.isInteger(h3Task.width) && Number.isInteger(h3Task.height)) {
+      output.size = h3Task.width + "x" + h3Task.height;
+      output.resolution = h3Task.resolution;
+      output.metadata = { width: h3Task.width, height: h3Task.height };
+      if (h3Task.model) output.model = h3Task.model;
+    }
     if (task.data && task.data.base_resp && task.data.base_resp.status_code !== 0) {
       output.error = { message: task.data.base_resp.status_msg, code: String(task.data.base_resp.status_code) };
     }

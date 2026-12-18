@@ -386,6 +386,8 @@ See [NOTICE](./NOTICE) and [third-party licenses](./THIRD-PARTY-LICENSES.md) for
 
 AIComing 使用旧版 OpenAI 视频提交路径 `POST /v1/videos/generations`。该入口按模型将 MiniMax-H3 分配给 Hailuo 插件，沿用现有 OpenAI 视频请求字段和用量计费。可以用 `GET /v1/videos/{id}` 或 `GET /v1/videos/generations/{id}` 查询。已通过路由、插件及中间件测试，Linux 和 Windows 编译通过。Hailuo 1.5.3 已在网关启用。使用 AIComing 专用凭证从公网旧版路径提交成功，两个查询地址均返回 completed，带签名的下载地址支持 Range 并已完整取回 597,666 字节的 MP4。实测为 832×480、4 秒、96 帧。AIComing 平台侧的检测结果由其审核系统单独确认。
 
+H3 自部署渠道可启用 `size: "宽x高"`。推理画布向上对齐至 32 像素，MP4 居中裁回请求尺寸，查询随成片返回精确宽高。常用档位包括 720p、1080p 和 4K，允许的推理画布上限依据实测的 3840×2176。原直连按秒计费和默认规格保留。Go 路由、插件、中间件测试和 Python 真实媒体测试通过，Linux 与 Windows 构建通过。公网验收记录见 [部署说明](deploy/minimax-h3/README.md)。
+
 ## 🌟 Star History
 
 <div align="center">

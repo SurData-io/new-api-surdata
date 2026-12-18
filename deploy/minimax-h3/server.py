@@ -10,6 +10,8 @@ import re
 import secrets
 import shutil
 import sqlite3
+import subprocess
+import tempfile
 import threading
 import time
 from contextlib import closing
@@ -32,6 +34,17 @@ RETRY_AFTER = 60
 MEDIA_LIFETIME = 24 * 3600
 RETENTION = 2 * MEDIA_LIFETIME
 MIN_FREE = 1 << 30
+CANVAS_STEP = 32
+MAX_CANVAS_EDGE = 3840
+MAX_CANVAS_AREA = 3840 * 2176
+NAMED_SIZES = {
+    "480P": (832, 480), "720P": (1280, 720), "768P": (1344, 768),
+    "1080P": (1920, 1080), "2K": (2048, 1152), "1440P": (2560, 1440), "4K": (3840, 2160),
+}
+
+
+def align_canvas(dimension):
+    return (dimension + CANVAS_STEP - 1) // CANVAS_STEP * CANVAS_STEP
 
 
 class APIError(Exception):
@@ -53,18 +66,25 @@ class VideoConfig:
     default_seconds: int
     default_resolution: str
     profiles: dict[str, VideoProfile]
+    custom_dimensions: bool = False
 
     @classmethod
     def load(cls, filename):
         data = json.loads(filename.read_text(encoding="utf-8"))
         profiles = {name: VideoProfile(**profile) for name, profile in data.pop("profiles").items()}
         config = cls(profiles=profiles, **data)
-        heights = {"480P": 480, "768P": 768, "2K": 1152}
+        if type(config.custom_dimensions) is not bool:
+            raise ValueError("custom_dimensions must be a boolean")
         for name, profile in profiles.items():
             if (
-                profile.height != heights.get(name)
+                name not in NAMED_SIZES
+                or type(profile.height) is not int
+                or profile.height != NAMED_SIZES[name][1]
                 or type(profile.width) is not int
-                or profile.width % 32 != 0
+                or profile.width < 1
+                or align_canvas(profile.width) > MAX_CANVAS_EDGE
+                or align_canvas(profile.width) * align_canvas(profile.height) > MAX_CANVAS_AREA
+                or (not config.custom_dimensions and (profile.width % CANVAS_STEP or profile.height % CANVAS_STEP))
                 or abs(profile.width / profile.height - 16 / 9) > 0.1
                 or type(profile.min_seconds) is not int
                 or type(profile.max_seconds) is not int
@@ -78,8 +98,22 @@ class VideoConfig:
         name = str(self.default_resolution if resolution is None else resolution).upper()
         duration = self.default_seconds if seconds is None else seconds
         profile = self.profiles.get(name)
+        if profile is None and self.custom_dimensions:
+            size = NAMED_SIZES.get(name)
+            if size is None:
+                dimensions = re.fullmatch(r"([1-9][0-9]{0,3})X([1-9][0-9]{0,3})", name)
+                if dimensions is not None:
+                    size = (int(dimensions[1]), int(dimensions[2]))
+                    name = f"{size[0]}x{size[1]}"
+            if size is not None:
+                width, height = (align_canvas(dimension) for dimension in size)
+                if max(width, height) > MAX_CANVAS_EDGE or width * height > MAX_CANVAS_AREA:
+                    raise APIError(400, "Requested dimensions exceed the configured H3 canvas limit")
+                profile = VideoProfile(*size, 4, 15)
         if profile is None:
-            raise APIError(400, "Available resolutions: " + ", ".join(self.profiles))
+            hint = " or WIDTHxHEIGHT" if self.custom_dimensions else ""
+            available = NAMED_SIZES if self.custom_dimensions else self.profiles
+            raise APIError(400, "Available resolutions: " + ", ".join(available) + hint)
         if type(duration) is not int or not profile.min_seconds <= duration <= profile.max_seconds:
             raise APIError(400, f"{name} duration must be an integer from {profile.min_seconds} to {profile.max_seconds} seconds")
         return name, duration, profile
@@ -125,6 +159,28 @@ def configure_workflow(graph, width, height, duration):
     video.update(images=["201", 0], audio=["202", 0])
 
 
+def crop_video(path, width, height, ffmpeg):
+    if width == align_canvas(width) and height == align_canvas(height):
+        return
+    pixel_format = "yuv444p" if width % 2 or height % 2 else "yuv420p"
+    with tempfile.NamedTemporaryFile(dir=path.parent, suffix=".mp4", delete=False) as output:
+        candidate = Path(output.name)
+    try:
+        command = [
+            ffmpeg, "-nostdin", "-v", "error", "-y", "-i", str(path),
+            "-map", "0:v:0", "-map", "0:a:0?", "-filter_threads", "2",
+            "-vf", f"format=yuv444p,crop={width}:{height}:(iw-ow)/2:(ih-oh)/2:exact=1,format={pixel_format}",
+            "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-threads", "4",
+            "-c:a", "copy", "-movflags", "+faststart", str(candidate),
+        ]
+        result = subprocess.run(command, capture_output=True, text=True, timeout=300)
+        if result.returncode or not candidate.stat().st_size:
+            raise ValueError("H3 output crop failed: " + result.stderr.strip())
+        os.replace(candidate, path)
+    finally:
+        candidate.unlink(missing_ok=True)
+
+
 def media_range(value, size):
     match = re.fullmatch(r"bytes=([0-9]{0,18})-([0-9]{0,18})", value)
     if not match or not (match[1] or match[2]) or size <= 0:
@@ -138,12 +194,13 @@ def media_range(value, size):
 
 
 class Backend:
-    def __init__(self, state, output, workflow, engine, origin, secret, video_config):
+    def __init__(self, state, output, workflow, engine, origin, secret, video_config, ffmpeg="ffmpeg"):
         self.database = state / "jobs.sqlite3"
         self.output = output.resolve()
         self.workflow = workflow.read_text(encoding="utf-8")
         nodes = json.loads(self.workflow)["prompt"]
         self.video_config = video_config
+        self.ffmpeg = ffmpeg
         if (
             nodes["140:130"]["inputs"]["fps"] != FPS
             or nodes["140:124"]["inputs"]["steps"] != 16
@@ -239,7 +296,7 @@ class Backend:
         upstream = job["upstream"]
         if upstream is None:
             graph = json.loads(self.workflow)
-            configure_workflow(graph, job["width"], job["height"], job["duration"])
+            configure_workflow(graph, align_canvas(job["width"]), align_canvas(job["height"]), job["duration"])
             nodes = graph["prompt"]
             nodes["140:131"]["inputs"]["prompt"] = job["prompt"]
             nodes["140:129"]["inputs"]["noise_seed"] = secrets.randbits(63)
@@ -264,8 +321,12 @@ class Backend:
                     for entry in entries
                     if isinstance(entry, dict) and entry.get("type") == "output" and not entry.get("subfolder")
                 ]
-                if len(names) != 1 or not self.media_file(task_id, names[0]).is_file():
+                if len(names) != 1:
                     raise ValueError("Video output is unavailable")
+                path = self.media_file(task_id, names[0])
+                if not path.is_file():
+                    raise ValueError("Video output is unavailable")
+                crop_video(path, job["width"], job["height"], self.ffmpeg)
                 self.update(task_id, "succeeded", output=names[0])
                 return
             time.sleep(2)
@@ -307,13 +368,14 @@ class Backend:
             try:
                 self.run_job(job)
                 logging.info("Completed %s", job["id"])
-            except (APIError, KeyError, OSError, ValueError):
+            except (APIError, KeyError, OSError, ValueError, subprocess.TimeoutExpired):
                 logging.exception("Failed %s", job["id"])
                 self.update(job["id"], "failed", error="Video generation did not complete")
 
     def query(self, task_id):
         job = self.get(task_id)
-        task = {"id": task_id, "status": job["status"], "resolution": job["resolution"], "duration": job["duration"]}
+        task = {"id": task_id, "status": job["status"], "resolution": job["resolution"], "duration": job["duration"],
+                "width": job["width"], "height": job["height"], "model": MODEL}
         if job["status"] == "succeeded":
             expiry = job["updated"] + MEDIA_LIFETIME
             task["content"] = {"url": f"{self.origin}/artifacts/{task_id}?expires={expiry}&sig={self.signature(task_id, expiry)}"}
@@ -445,6 +507,7 @@ def main():
         parser.add_argument("--" + field, required=True, type=Path)
     parser.add_argument("--port", type=int, default=18245)
     parser.add_argument("--comfy-port", type=int, default=18188)
+    parser.add_argument("--ffmpeg", default="ffmpeg")
     args = parser.parse_args()
     os.umask(0o077)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -456,7 +519,10 @@ def main():
     origin = f"http://127.0.0.1:{args.port}"
     config = VideoConfig.load(args.video_config)
     with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:
-        server.backend = Backend(args.state, args.output, args.workflow, f"http://127.0.0.1:{args.comfy_port}", origin, secret, config)
+        if config.custom_dimensions and shutil.which(args.ffmpeg) is None:
+            raise ValueError("FFmpeg is required for custom dimensions")
+        server.backend = Backend(args.state, args.output, args.workflow, f"http://127.0.0.1:{args.comfy_port}",
+                                 origin, secret, config, args.ffmpeg)
         threading.Thread(target=server.backend.work, name="h3-worker", daemon=True).start()
         server.serve_forever()
 
