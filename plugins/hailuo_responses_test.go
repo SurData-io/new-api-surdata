@@ -769,6 +769,47 @@ func TestHailuoH3PassesOpenAIVideoDecode(t *testing.T) {
 	assert.Equal(t, float64(12), requestBody["duration"])
 }
 
+func TestHailuoLegacyOpenAIVideo(t *testing.T) {
+	plugin := loadHailuoPlugin(t)
+	body := map[string]any{"model": "MiniMax-H3", "prompt": "A paper lantern", "seconds": 4, "resolution": "480p"}
+	ctx := map[string]any{"body": map[string]any{"kind": "json", "value": body}}
+	decoded, err := plugin.Engine.CallPath(t.Context(), "native", []string{"createLegacyOpenAIVideo"}, ctx)
+	require.NoError(t, err)
+	intent := decodePluginValue(t, decoded)
+	assert.Equal(t, "MiniMax-H3", intent["model"])
+	assert.Equal(t, "text_to_video", intent["action"])
+	sent := callHailuoHook(t, plugin, "buildSubmitRequest", map[string]any{
+		"requestBody": intent["requestBody"], "model": "MiniMax-H3", "upstreamModel": "MiniMax-H3",
+		"baseUrl": "https://api.minimax.example", "apiKey": "upstream-key",
+	})
+	assert.Equal(t, "https://api.minimax.example/v2/video_generation", sent["url"])
+	assert.Equal(t, map[string]any{
+		"model": "MiniMax-H3", "duration": float64(4), "resolution": "480P", "ratio": "16:9",
+		"content": []any{map[string]any{"type": "text", "text": "A paper lantern"}},
+	}, sent["body"])
+
+	task := map[string]any{"task_id": "task_public", "status": "SUBMITTED"}
+	rendered, err := plugin.Engine.CallPath(t.Context(), "native", []string{"legacyOpenAIVideo"}, ctx, task)
+	require.NoError(t, err)
+	created := decodePluginValue(t, rendered)
+	assert.Equal(t, "task_public", created["id"])
+	assert.Equal(t, "MiniMax-H3", created["model"])
+	assert.Equal(t, "queued", created["status"])
+
+	task["status"] = "SUCCESS"
+	rendered, err = plugin.Engine.CallPath(t.Context(), "native", []string{"legacyOpenAIVideo"}, map[string]any{
+		"artifacts": map[string]any{"video": map[string]any{"url": "https://gateway.example/task.mp4"}},
+	}, task)
+	require.NoError(t, err)
+	result := decodePluginValue(t, rendered)
+	assert.Equal(t, "completed", result["status"])
+	assert.Equal(t, map[string]any{"video_url": "https://gateway.example/task.mp4"}, result["metadata"])
+
+	delete(body, "prompt")
+	_, err = plugin.Engine.CallPath(t.Context(), "native", []string{"createLegacyOpenAIVideo"}, ctx)
+	require.ErrorContains(t, err, "requires a prompt or a media input")
+}
+
 // A New API channel reaches this plugin on another gateway. The downstream
 // driver addresses the gateway's /hailuo routes, whose decoders give the
 // gateway's driver the same request and whose presenters give the downstream

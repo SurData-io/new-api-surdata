@@ -182,6 +182,8 @@ export const meta = {
   // does. /hailuo/v1/query/video_generation/:task_id is the address earlier
   // gateways serve it at, which a downstream gateway polls.
   routes: [
+    { method: "POST", path: "/v1/videos/generations", type: "submit", decode: "createLegacyOpenAIVideo", render: "legacyOpenAIVideo", models: [H3_MODEL] },
+    { method: "GET", path: "/v1/videos/generations/:task_id", type: "query", render: "legacyOpenAIVideo" },
     { method: "POST", path: "/v1/video_generation", type: "submit", decode: "createTask", render: "taskCreated", models: V1_MODELS },
     { method: "GET", path: "/v1/query/video_generation", type: "query", taskIdParam: "task_id", render: "taskStatus" },
     { method: "GET", path: "/hailuo/v1/query/video_generation/:task_id", type: "query", render: "taskStatus" },
@@ -602,6 +604,25 @@ function refuseCallback(body) {
 }
 
 export const native = {
+  // The shared compatibility path uses the same body as /v1/videos.
+  createLegacyOpenAIVideo: function (ctx) {
+    const body = nativeBody(ctx);
+    refuseCallback(body);
+    const intent = protocols.openai_video.decodeRequest(Object.assign({}, ctx, { model: body.model, upstreamModel: H3_MODEL }));
+    h3Content(intent.requestBody);
+    return intent;
+  },
+  legacyOpenAIVideo: function (ctx, task) {
+    const output = legacyRenderers.openai_video(task);
+    const body = ctx.body && plainObject(ctx.body.value);
+    if (body && body.model) output.model = body.model;
+    const video = ctx.artifacts && ctx.artifacts.video;
+    if (output.status === "completed" && video && video.url) output.metadata = { video_url: video.url };
+    if (output.status === "failed" && !output.error) {
+      output.error = { code: "video_generation_failed", message: task.fail_reason || "video generation failed" };
+    }
+    return output;
+  },
   // MiniMax's /v1 body, sent as is. The duration checks of the model the
   // channel sends run when the request is built; MiniMax checks the rest.
   createTask: function (ctx) {
@@ -665,6 +686,9 @@ export const native = {
   // /v2 answers with a typed error and the HTTP status; /v1 answers 200 with
   // MiniMax's status code in base_resp.
   error: function (ctx, error) {
+    if (String(ctx.path || "").indexOf("/v1/videos/generations") >= 0) {
+      return { error: { code: error.code, message: error.message } };
+    }
     if (String(ctx.path || "").indexOf("/v2/") >= 0) {
       const type = V2_ERROR_TYPES[error.httpStatus] || (error.httpStatus >= 500 ? "server_error" : "bad_request_error");
       return { type: "error", error: { type: type, message: error.message, http_code: String(error.httpStatus) }, request_id: error.requestId || "" };
