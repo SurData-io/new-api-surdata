@@ -384,7 +384,7 @@ See [NOTICE](./NOTICE) and [third-party licenses](./THIRD-PARTY-LICENSES.md) for
 
 2026-12-17 公网验收使用 AIComing 专用 Key 提交新任务，查询达到 `completed`，以 HTTP 206 分段下载完整的 6,734,500 字节 MP4，SHA-256 与推理节点产物一致。成片为 1344×768、243 帧、24 fps、双声道。百度词元所正式和测试 Key 均验证了模型发现及账号隔离，平台端的视频接入验收仍待确认。
 
-AIComing 使用旧版 OpenAI 视频提交路径 `POST /v1/videos/generations`。该入口按模型将 MiniMax-H3 分配给 Hailuo 插件，沿用现有 OpenAI 视频请求字段和用量计费。可以用 `GET /v1/videos/{id}` 或 `GET /v1/videos/generations/{id}` 查询。已通过路由、插件及中间件测试，Linux 和 Windows 编译通过。公网 480p 提交、成片查询和下载等待实测。
+AIComing 使用旧版 OpenAI 视频提交路径 `POST /v1/videos/generations`。该入口按模型将 MiniMax-H3 分配给 Hailuo 插件，沿用现有 OpenAI 视频请求字段和用量计费。可以用 `GET /v1/videos/{id}` 或 `GET /v1/videos/generations/{id}` 查询。已通过路由、插件及中间件测试，Linux 和 Windows 编译通过。Hailuo 1.5.3 已在网关启用。使用 AIComing 专用凭证从公网旧版路径提交成功，两个查询地址均返回 completed，带签名的下载地址支持 Range 并已完整取回 597,666 字节的 MP4。实测为 832×480、4 秒、96 帧。AIComing 平台侧的检测结果由其审核系统单独确认。
 
 ## 🌟 Star History
 
