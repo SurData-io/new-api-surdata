@@ -388,6 +388,8 @@ AIComing 使用旧版 OpenAI 视频提交路径 `POST /v1/videos/generations`。
 
 H3 自部署渠道可启用 `size: "宽x高"`。推理画布向上对齐至 32 像素，MP4 居中裁回请求尺寸，查询随成片返回精确宽高。常用档位包括 720p、1080p 和 4K，允许的推理画布上限依据实测的 3840×2176。原直连按秒计费和默认规格保留。Go 路由、插件、中间件测试和 Python 真实媒体测试通过，Linux 与 Windows 构建通过。公网验收记录见 [部署说明](deploy/minimax-h3/README.md)。
 
+另外，VantixCloud 可用方舟格式调用 H3。用现有 H3 凭证在根路径 `/api/v3/contents/generations/tasks` 提交 `MiniMax-H3` 文生视频，并从同一路径按任务 ID 查询有声 MP4。支持范围与验收见 [部署说明](deploy/minimax-h3/README.md)。
+
 ## 🌟 Star History
 
 <div align="center">

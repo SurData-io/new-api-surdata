@@ -824,6 +824,64 @@ func TestHailuoLegacyOpenAIVideo(t *testing.T) {
 	require.ErrorContains(t, err, "requires a prompt or a media input")
 }
 
+func TestHailuoArkTextVideo(t *testing.T) {
+	plugin := loadHailuoPlugin(t)
+	body := map[string]any{
+		"model": "MiniMax-H3", "duration": 5, "resolution": "480p", "ratio": "adaptive", "watermark": false,
+		"content": []any{map[string]any{"type": "text", "text": "Paper lantern at dusk"}},
+	}
+	ctx := map[string]any{"body": map[string]any{"kind": "json", "value": body}}
+	decoded, err := plugin.Engine.CallPath(t.Context(), "native", []string{"createArkH3"}, ctx)
+	require.NoError(t, err)
+	intent := decodePluginValue(t, decoded)
+	assert.Equal(t, "text_to_video", intent["action"])
+	driver := map[string]any{
+		"requestBody": intent["requestBody"], "model": "MiniMax-H3", "upstreamModel": "MiniMax-H3",
+		"baseUrl": "http://127.0.0.1:18249", "apiKey": "channel-key",
+		"channelOther": `{"surdata_h3":{"custom_dimensions":true,"default_seconds":4,"default_resolution":"480P"}}`,
+	}
+	sent := callHailuoHook(t, plugin, "buildSubmitRequest", driver)
+	assert.Equal(t, "http://127.0.0.1:18249/v2/video_generation", sent["url"])
+	assert.Equal(t, map[string]any{
+		"model": "MiniMax-H3", "duration": float64(5), "resolution": "480P", "ratio": "16:9",
+		"content": []any{map[string]any{"type": "text", "text": "Paper lantern at dusk"}},
+	}, sent["body"])
+	submitted, err := plugin.Engine.CallPath(t.Context(), "parseSubmitResponse", nil, driver, map[string]any{"body": map[string]any{"task_id": "upstream_h3"}})
+	require.NoError(t, err)
+	task := map[string]any{"task_id": "task_public", "status": "SUBMITTED", "data": decodePluginValue(t, submitted)["taskData"]}
+	created, err := plugin.Engine.CallPath(t.Context(), "native", []string{"arkH3Created"}, ctx, task)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"id": "task_public"}, decodePluginValue(t, created))
+	queued, err := plugin.Engine.CallPath(t.Context(), "native", []string{"arkH3Status"}, map[string]any{}, task)
+	require.NoError(t, err)
+	assert.Equal(t, "queued", decodePluginValue(t, queued)["status"])
+
+	task["status"] = "SUCCESS"
+	task["data"] = map[string]any{"task": map[string]any{"model": "MiniMax-H3", "resolution": "480P", "duration": 5,
+		"content": map[string]any{"url": "http://127.0.0.1:18249/private"}}}
+	completed, err := plugin.Engine.CallPath(t.Context(), "native", []string{"arkH3Status"}, map[string]any{
+		"artifacts": map[string]any{"video": map[string]any{"url": "https://gateway.example/signed.mp4"}},
+	}, task)
+	require.NoError(t, err)
+	result := decodePluginValue(t, completed)
+	assert.Equal(t, "succeeded", result["status"])
+	assert.Equal(t, "480p", result["resolution"])
+	assert.Equal(t, float64(5), result["duration"])
+	assert.Equal(t, map[string]any{"video_url": "https://gateway.example/signed.mp4"}, result["content"])
+
+	delete(body, "content")
+	delete(body, "duration")
+	body["prompt"], body["seconds"] = "Fallback prompt", 5
+	_, err = plugin.Engine.CallPath(t.Context(), "native", []string{"createArkH3"}, ctx)
+	require.NoError(t, err)
+	body["seconds"] = 100
+	_, err = plugin.Engine.CallPath(t.Context(), "native", []string{"createArkH3"}, ctx)
+	require.ErrorContains(t, err, "between 4 and 15 seconds")
+	body["seconds"], body["generate_audio"] = 5, false
+	_, err = plugin.Engine.CallPath(t.Context(), "native", []string{"createArkH3"}, ctx)
+	require.ErrorContains(t, err, "with audio and MP4 output")
+}
+
 func TestHailuoSelfHostedCustomDimensions(t *testing.T) {
 	plugin := loadHailuoPlugin(t)
 	for _, tc := range []struct {

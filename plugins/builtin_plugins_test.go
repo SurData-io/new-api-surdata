@@ -64,6 +64,8 @@ func TestBuiltInVendorPluginsDeclareNativeRoutesAndLegacyChannelTypes(t *testing
 		{"GET", "/api/v1/tasks/:task_id", "alibaba", jsplugin.RouteTypeQuery, "", "taskStatus", false, false},
 		{"GET", "/ali/api/v1/tasks/:task_id", "alibaba", jsplugin.RouteTypeQuery, "", "taskStatus", false, true},
 		{"POST", "/v1/videos/generations", "hailuo", jsplugin.RouteTypeSubmit, "", "legacyOpenAIVideo", false, false},
+		{"POST", "/hailuo/api/v3/contents/generations/tasks", "hailuo", jsplugin.RouteTypeSubmit, "", "arkH3Created", true, false},
+		{"GET", "/hailuo/api/v3/contents/generations/tasks/:task_id", "hailuo", jsplugin.RouteTypeQuery, "", "arkH3Status", true, false},
 		{"POST", "/xai/v1/videos/generations", "xai", jsplugin.RouteTypeSubmit, "", "videoCreated", true, false},
 		{"GET", "/v1/videos/generations/:task_id", "hailuo", jsplugin.RouteTypeQuery, "", "legacyOpenAIVideo", false, false},
 		{"POST", "/v1/videos/edits", "xai", jsplugin.RouteTypeSubmit, "", "videoCreated", false, false},

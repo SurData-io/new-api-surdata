@@ -63,6 +63,7 @@ const HAILUO_01_USAGE_SCHEMA = {
 
 // MiniMax serves MiniMax-H3 on its /v2 video API and every other model on /v1.
 const H3_MODEL = "MiniMax-H3";
+const ARK_VIDEO_TASKS = "/api/v3/contents/generations/tasks";
 // The models of that API, their resolutions from the cheapest to the dearest
 // (platform.minimax.io/docs/api-reference/video-generation-v2-create).
 const H3_SPECS = {
@@ -104,7 +105,7 @@ export const meta = {
     en: "MiniMax Hailuo video generation (text-to-video, image-to-video, and MiniMax-H3 multimodal reference)",
     zh: "MiniMax 海螺视频生成（文生视频、图生视频、MiniMax-H3 多模态参考生视频）",
   },
-  version: "1.5.4",
+  version: "1.5.5",
   author: { name: "QuantumNous" },
   channelTypes: [35],
   models: H3_MODELS.concat(V1_MODELS),
@@ -182,6 +183,8 @@ export const meta = {
   // does. /hailuo/v1/query/video_generation/:task_id is the address earlier
   // gateways serve it at, which a downstream gateway polls.
   routes: [
+    { method: "POST", path: ARK_VIDEO_TASKS, type: "submit", decode: "createArkH3", render: "arkH3Created", models: [H3_MODEL] },
+    { method: "GET", path: ARK_VIDEO_TASKS + "/:task_id", type: "query", render: "arkH3Status" },
     { method: "POST", path: "/v1/videos/generations", type: "submit", decode: "createLegacyOpenAIVideo", render: "legacyOpenAIVideo", models: [H3_MODEL] },
     { method: "GET", path: "/v1/videos/generations/:task_id", type: "query", render: "legacyOpenAIVideo" },
     { method: "POST", path: "/v1/video_generation", type: "submit", decode: "createTask", render: "taskCreated", models: V1_MODELS },
@@ -617,6 +620,51 @@ function refuseCallback(body) {
 }
 
 export const native = {
+  // The local H3 video channel can receive text-to-video from Ark clients.
+  createArkH3: function (ctx) {
+    const body = nativeBody(ctx);
+    refuseCallback(body);
+    if (body.draft || body.return_last_frame || body.watermark || body.generate_audio === false ||
+        (body.output_format && body.output_format !== "mp4") || (body.tools && body.tools.length)) {
+      throw new Error("MiniMax-H3 on this route supports ordinary text-to-video with audio and MP4 output");
+    }
+    const ratio = trimmed(body.ratio) || "16:9";
+    if (ratio !== "16:9" && ratio !== "adaptive") throw new Error("MiniMax-H3 on this route supports landscape video");
+    const content = body.content ?? [{ type: "text", text: trimmed(body.prompt) }];
+    if (!Array.isArray(content) || !content.length || content.some((item) => !plainObject(item) || item.type !== "text" || typeof item.text !== "string" || !trimmed(item.text))) {
+      throw new Error("MiniMax-H3 on this route requires text content");
+    }
+    const requested = body.duration ?? body.seconds;
+    const duration = h3Duration(Number(requested) === -1 ? undefined : requested, H3_MODEL);
+    const vendorBody = { model: body.model, content: content.map(({ text }) => ({ type: "text", text })),
+      duration: duration, resolution: body.resolution ?? body.size, ratio: "16:9" };
+    return { kind: "submit", model: body.model, action: "text_to_video", requestBody: { model: body.model, vendorBody: vendorBody, arkH3: true } };
+  },
+  arkH3Created: function (_ctx, task) {
+    return { id: task.task_id };
+  },
+  arkH3Status: function (ctx, task) {
+    const current = h3QueryTask(task.data) || {};
+    const model = trimmed(current.model || (plainObject(task.data) || {}).model);
+    if (model.toLowerCase() !== H3_MODEL.toLowerCase()) throw new Error("artifact_not_found");
+    const statuses = { IN_PROGRESS: "running", SUCCESS: "succeeded", FAILURE: "failed" };
+    const status = statuses[task.status] || "queued";
+    const output = { id: task.task_id, model: model, status: status, service_tier: "default" };
+    if (task.created_at) output.created_at = task.created_at;
+    if (task.updated_at || task.finished_at || task.created_at) {
+      output.updated_at = task.updated_at || task.finished_at || task.created_at;
+    }
+    if (status === "failed") output.error = { code: "InternalServiceError", message: task.fail_reason || "task failed" };
+    if (status === "succeeded") {
+      const video = ctx.artifacts && ctx.artifacts.video;
+      if (video && video.url) output.content = { video_url: video.url };
+      if (current.resolution) output.resolution = String(current.resolution).toLowerCase();
+      if (current.duration) output.duration = current.duration;
+      output.error = null;
+      output.output_format = "mp4";
+    }
+    return output;
+  },
   // The shared compatibility path uses the same body as /v1/videos.
   createLegacyOpenAIVideo: function (ctx) {
     const body = nativeBody(ctx);
@@ -701,6 +749,10 @@ export const native = {
   // /v2 answers with a typed error and the HTTP status; /v1 answers 200 with
   // MiniMax's status code in base_resp.
   error: function (ctx, error) {
+    if (String(ctx.path || "").includes(ARK_VIDEO_TASKS)) {
+      const codes = { 400: "InvalidParameter", 401: "AuthenticationError", 403: "AccessDenied", 404: "NotFound", 413: "InvalidParameter", 429: "AccountRateLimitExceeded" };
+      return { error: { code: codes[error.httpStatus] || "InternalServiceError", message: error.message } };
+    }
     if (String(ctx.path || "").indexOf("/v1/videos/generations") >= 0) {
       return { error: { code: error.code, message: error.message } };
     }
@@ -774,7 +826,8 @@ export function parseSubmitResponse(ctx, resp) {
     throw new Error("hailuo submit failed");
   }
   if (!body.task_id) throw new Error("missing task_id");
-  return { taskId: body.task_id, taskData: body };
+  const taskData = ctx.requestBody && ctx.requestBody.arkH3 ? Object.assign({}, body, { model: ctx.upstreamModel }) : body;
+  return { taskId: body.task_id, taskData: taskData };
 }
 
 // Keep usage facts in the same three billing buckets as the original H3
