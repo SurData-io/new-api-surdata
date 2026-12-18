@@ -405,3 +405,12 @@ If this project is helpful to you, welcome to give us a ⭐️ Star！
 <sub>Built with ❤️ by QuantumNous</sub>
 
 </div>
+
+
+## Seedance 2.5 兼容试点
+
+本仓库的 SurVideo 入口提供 Seedance 常规版任务地址 `/survideo/api/v3/contents/generations/tasks`。试点启动时需要设置 `SURVIDEO_PILOT_URL`（SurVideo 本机 HTTP origin）、`SURVIDEO_PILOT_CHANNEL_ID`（启用且允许 Seedance 模型的渠道）、`SURVIDEO_PILOT_USER_IDS`（用逗号分隔的测试用户 ID）和 `SURVIDEO_PILOT_GATEWAY_KEY`（与 SurVideo 专用网关密钥相同）。SurVideo 的 `-public-url` 应设置为 `https://llm.surdata.io/survideo`。未设置试点地址时入口不注册。
+
+- 宿主转发任务提交、查询、列表、取消或删除以及按链接下载。回调由 SurVideo 投递，使用与各任务接口相同的 ID。
+- 已编译 Linux 版 NewAPI。使用临时 SQLite、独立进程和模拟生成后端，验证了提交、查询、筛选列表、取消排队任务、删除、两用户隔离、Draft ID 复用、MP4/JPEG 和 Range 下载。路由测试另覆盖缺少凭证、模型权限及 HEAD。
+- 公网试点、真实 H3 生成、回调送达和账务均待验收。目前入口配置仅允许列入名单的测试用户。

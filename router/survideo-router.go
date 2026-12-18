@@ -1,0 +1,136 @@
+package router
+
+import (
+	"log"
+	"net/http"
+	"net/http/httputil"
+	"net/netip"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/middleware"
+	"github.com/QuantumNous/new-api/model"
+	"github.com/gin-gonic/gin"
+)
+
+const (
+	surVideoPrefix = "/survideo"
+	surVideoTasks  = "/api/v3/contents/generations/tasks"
+	surVideoModel  = "doubao-seedance-2-5-260628"
+)
+
+type surVideoGate func(*gin.Context) bool
+
+func SetSurVideoRouter(router *gin.Engine) {
+	base := os.Getenv("SURVIDEO_PILOT_URL")
+	if base == "" {
+		return
+	}
+	upstream, err := url.Parse(base)
+	channel, channelErr := strconv.Atoi(os.Getenv("SURVIDEO_PILOT_CHANNEL_ID"))
+	users := make(map[int]struct{})
+	for _, value := range strings.Split(os.Getenv("SURVIDEO_PILOT_USER_IDS"), ",") {
+		id, err := strconv.Atoi(strings.TrimSpace(value))
+		if err != nil || id <= 0 {
+			log.Print("SurVideo pilot route disabled: invalid test user ID")
+			return
+		}
+		users[id] = struct{}{}
+	}
+	key := strings.TrimSpace(os.Getenv("SURVIDEO_PILOT_GATEWAY_KEY"))
+	if err != nil || !validSurVideoOrigin(upstream) || channelErr != nil || channel <= 0 || key == "" {
+		log.Print("SurVideo pilot route disabled: incomplete or invalid settings")
+		return
+	}
+
+	channels := func(c *gin.Context) bool {
+		_, enabled := users[c.GetInt("id")]
+		if !enabled {
+			return false
+		}
+		if c.GetBool("token_model_limit_enabled") {
+			allowed, ok := c.Get("token_model_limit")
+			models, valid := allowed.(map[string]bool)
+			if !ok || !valid || !models[surVideoModel] {
+				return false
+			}
+		}
+		group := common.GetContextKeyString(c, constant.ContextKeyUsingGroup)
+		entry, err := model.CacheGetChannel(channel)
+		return err == nil && entry != nil && entry.Status == common.ChannelStatusEnabled &&
+			model.IsChannelEnabledForGroupModel(group, surVideoModel, channel)
+	}
+	registerSurVideoRoutes(router, upstream, key, middleware.TokenAuth(), channels)
+}
+
+func validSurVideoOrigin(upstream *url.URL) bool {
+	if upstream == nil || upstream.Scheme != "http" || upstream.User != nil ||
+		upstream.Path != "" || upstream.RawQuery != "" || upstream.ForceQuery || upstream.Fragment != "" {
+		return false
+	}
+	host, err := netip.ParseAddr(upstream.Hostname())
+	return err == nil && host.IsLoopback() && upstream.Port() != ""
+}
+
+func registerSurVideoRoutes(router *gin.Engine, upstream *url.URL, key string, auth gin.HandlerFunc, allowed surVideoGate) {
+	proxy := &httputil.ReverseProxy{
+		Rewrite: func(req *httputil.ProxyRequest) {
+			req.SetURL(upstream)
+			req.Out.URL.RawPath = ""
+			req.Out.Header = make(http.Header)
+			for _, name := range []string{"Accept", "Content-Type", "Range", "If-Range", "If-Modified-Since", "If-None-Match"} {
+				for _, value := range req.In.Header.Values(name) {
+					req.Out.Header.Add(name, value)
+				}
+			}
+			if owner := req.In.Header.Get("X-SurVideo-Owner"); owner != "" {
+				req.Out.Header.Set("X-SurVideo-Owner", owner)
+				req.Out.Header.Set("Authorization", "Bearer "+key)
+			}
+		},
+		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadGateway)
+			_, _ = w.Write([]byte(`{"error":{"code":"ServiceUnavailable","message":"Video generation service is unavailable"}}`))
+		},
+	}
+
+	forward := func(c *gin.Context, path, owner string) {
+		req := c.Request.Clone(c.Request.Context())
+		req.URL.Path = path
+		req.URL.RawPath = ""
+		req.Header.Del("X-SurVideo-Owner")
+		if owner != "" {
+			req.Header.Set("X-SurVideo-Owner", owner)
+		}
+		proxy.ServeHTTP(c.Writer, req)
+	}
+
+	tasks := router.Group(surVideoPrefix, middleware.RouteTag("relay"), auth)
+	handleTask := func(c *gin.Context) {
+		user := c.GetInt("id")
+		if user <= 0 || !allowed(c) {
+			c.JSON(http.StatusForbidden, gin.H{"error": gin.H{"code": "AccessDenied", "message": "Video generation model is unavailable for this API key"}})
+			return
+		}
+		path := surVideoTasks
+		if id := c.Param("id"); id != "" {
+			path += "/" + id
+		}
+		forward(c, path, strconv.Itoa(user))
+	}
+	tasks.POST(surVideoTasks, middleware.SystemPerformanceCheck(), middleware.ModelRequestRateLimit(), handleTask)
+	tasks.GET(surVideoTasks, handleTask)
+	tasks.GET(surVideoTasks+"/:id", handleTask)
+	tasks.DELETE(surVideoTasks+"/:id", handleTask)
+
+	download := func(c *gin.Context) {
+		forward(c, "/mock-media/"+c.Param("key")+"/"+c.Param("file"), "")
+	}
+	router.GET(surVideoPrefix+"/mock-media/:key/:file", download)
+	router.HEAD(surVideoPrefix+"/mock-media/:key/:file", download)
+}

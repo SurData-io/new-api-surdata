@@ -1,0 +1,109 @@
+package router
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/gin-gonic/gin"
+)
+
+func TestSurVideoPilotForwarding(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Upstream-Path", r.URL.Path)
+		w.Header().Set("X-Upstream-Query", r.URL.RawQuery)
+		w.Header().Set("X-Upstream-Owner", r.Header.Get("X-SurVideo-Owner"))
+		if r.Header.Get("Cookie") != "" || r.Header.Get("Authorization") == "Bearer test-user" {
+			t.Error("client credentials reached upstream")
+		}
+		if strings.HasPrefix(r.URL.Path, surVideoTasks) {
+			if r.Header.Get("Authorization") != "Bearer bridge-secret" {
+				t.Error("upstream gateway authentication missing")
+			}
+		} else if r.Header.Get("Authorization") != "" {
+			t.Error("gateway credential attached to public download")
+		}
+		if r.Header.Get("Range") != "" {
+			w.WriteHeader(http.StatusPartialContent)
+		}
+		if _, err := io.Copy(w, r.Body); err != nil {
+			t.Error(err)
+		}
+	}))
+	defer upstream.Close()
+	origin, err := url.Parse(upstream.URL)
+	if err != nil || !validSurVideoOrigin(origin) {
+		t.Fatalf("invalid test origin %v: %v", origin, err)
+	}
+	router := gin.New()
+	registerSurVideoRoutes(router, origin, "bridge-secret", func(c *gin.Context) {
+		if c.GetHeader("Authorization") != "Bearer test-user" {
+			c.AbortWithStatus(http.StatusUnauthorized)
+			return
+		}
+		c.Set("id", 101)
+		c.Next()
+	}, func(c *gin.Context) bool { return c.GetHeader("X-Test-Deny") == "" })
+
+	gateway := httptest.NewServer(router)
+	defer gateway.Close()
+
+	const id = "/cgt-id"
+	const media = "/mock-media/example/video.mp4"
+	for _, tc := range []struct {
+		name, method, path, query, input, wantOwner string
+		token, deny, rangeReq                       bool
+		wantStatus                                  int
+	}{
+		{"submit", "POST", surVideoTasks, "", `{"payload":"unchanged"}`, "101", true, false, false, 200},
+		{"get", "GET", surVideoTasks + id, "", "", "101", true, false, false, 200},
+		{"list", "GET", surVideoTasks, "filter.task_ids=a&filter.task_ids=b", "", "101", true, false, false, 200},
+		{"cancel or delete", "DELETE", surVideoTasks + id, "", "", "101", true, false, false, 200},
+		{"missing key", "GET", surVideoTasks, "", "", "", false, false, false, 401},
+		{"model denied", "GET", surVideoTasks, "", "", "", true, true, false, 403},
+		{"head download", "HEAD", media, "", "", "", false, false, false, 200},
+		{"partial download", "GET", media, "", "", "", false, false, true, 206},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := surVideoPrefix + tc.path
+			if tc.query != "" {
+				path += "?" + tc.query
+			}
+			req, err := http.NewRequest(tc.method, gateway.URL+path, strings.NewReader(tc.input))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("X-SurVideo-Owner", "999")
+			req.Header.Set("Cookie", "secret=session")
+			if tc.token {
+				req.Header.Set("Authorization", "Bearer test-user")
+			}
+			if tc.deny {
+				req.Header.Set("X-Test-Deny", "1")
+			}
+			if tc.rangeReq {
+				req.Header.Set("Range", "bytes=0-511")
+			}
+			resp, err := gateway.Client().Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			body, err := io.ReadAll(resp.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resp.StatusCode != tc.wantStatus || resp.Header.Get("X-Upstream-Owner") != tc.wantOwner {
+				t.Fatalf("got status/owner %d/%q, want %d/%q", resp.StatusCode, resp.Header.Get("X-Upstream-Owner"), tc.wantStatus, tc.wantOwner)
+			}
+			if tc.wantStatus < 300 {
+				if resp.Header.Get("X-Upstream-Path") != tc.path || resp.Header.Get("X-Upstream-Query") != tc.query || string(body) != tc.input {
+					t.Fatalf("request changed en route: %v %q", resp.Header, body)
+				}
+			}
+		})
+	}
+}
