@@ -413,4 +413,4 @@ If this project is helpful to you, welcome to give us a ⭐️ Star！
 
 - 宿主转发任务提交、查询、列表、取消或删除以及按链接下载。回调由 SurVideo 投递，使用与各任务接口相同的 ID。
 - 已编译 Linux 版 NewAPI。使用临时 SQLite、独立进程和模拟生成后端，验证了提交、查询、筛选列表、取消排队任务、删除、两用户隔离、Draft ID 复用、MP4/JPEG 和 Range 下载。路由测试另覆盖缺少凭证、模型权限及 HEAD。
-- 公网试点、真实 H3 生成、回调送达和账务均待验收。目前入口配置仅允许列入名单的测试用户。
+- 公网隔离试点已部署至 llm.surdata.io。两个普通测试账号已实际通过鉴权、任务与素材隔离、提交、查询、列表、取消、下载和官方 Python SDK 的真实 H3 720p 测试。公网回调送达、完整推理矩阵和账务仍待验收。
