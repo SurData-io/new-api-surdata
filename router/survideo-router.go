@@ -66,6 +66,7 @@ func SetSurVideoRouter(router *gin.Engine) {
 			model.IsChannelEnabledForGroupModel(group, surVideoModel, channel)
 	}
 	registerSurVideoRoutes(router, upstream, key, middleware.TokenAuth(), channels)
+	registerSurVideoCallbackCheck(router, os.Getenv("SURVIDEO_PILOT_CALLBACK_CHECK_ORIGIN"), os.Getenv("SURVIDEO_PILOT_CALLBACK_CHECK_TOKEN"))
 }
 
 func validSurVideoOrigin(upstream *url.URL) bool {
