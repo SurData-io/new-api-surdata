@@ -65,8 +65,15 @@ func SetSurVideoRouter(router *gin.Engine) {
 		return err == nil && entry != nil && entry.Status == common.ChannelStatusEnabled &&
 			model.IsChannelEnabledForGroupModel(group, surVideoModel, channel)
 	}
-	registerSurVideoRoutes(router, upstream, key, middleware.TokenAuth(), channels)
+	registerSurVideoRoutes(router, upstream, key, middleware.TokenAuthWithUnauthorizedResponse(surVideoUnauthorized), channels)
 	registerSurVideoCallbackCheck(router, os.Getenv("SURVIDEO_PILOT_CALLBACK_CHECK_ORIGIN"), os.Getenv("SURVIDEO_PILOT_CALLBACK_CHECK_TOKEN"))
+}
+
+func surVideoUnauthorized(c *gin.Context) {
+	message := common.MessageWithRequestId("The API key in the request is missing or invalid.", c.GetString(common.RequestIdKey))
+	c.JSON(http.StatusUnauthorized, gin.H{"error": gin.H{
+		"code": "AuthenticationError", "message": message, "param": "", "type": "Unauthorized",
+	}})
 }
 
 func validSurVideoOrigin(upstream *url.URL) bool {

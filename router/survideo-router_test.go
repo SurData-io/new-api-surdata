@@ -1,6 +1,7 @@
 package router
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -8,8 +9,47 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/QuantumNous/new-api/middleware"
 	"github.com/gin-gonic/gin"
 )
+
+func TestSurVideoUnauthorizedProtocol(t *testing.T) {
+	t.Setenv("SURVIDEO_PILOT_URL", "http://127.0.0.1:18247")
+	t.Setenv("SURVIDEO_PILOT_CHANNEL_ID", "6")
+	t.Setenv("SURVIDEO_PILOT_USER_IDS", "101")
+	t.Setenv("SURVIDEO_PILOT_GATEWAY_KEY", "fixture-only-key")
+	t.Setenv("SURVIDEO_PILOT_CALLBACK_CHECK_ORIGIN", "")
+	t.Setenv("SURVIDEO_PILOT_CALLBACK_CHECK_TOKEN", "")
+	r := gin.New()
+	SetSurVideoRouter(r)
+	r.GET("/control-auth", middleware.TokenAuth(), func(c *gin.Context) {
+		t.Error("unauthorized control request reached handler")
+	})
+	for _, tc := range []struct {
+		method, path, wantCode, wantType string
+	}{
+		{"POST", surVideoPrefix + surVideoTasks, "AuthenticationError", "Unauthorized"},
+		{"GET", surVideoPrefix + surVideoTasks, "AuthenticationError", "Unauthorized"},
+		{"DELETE", surVideoPrefix + surVideoTasks + "/cgt-fixture", "AuthenticationError", "Unauthorized"},
+		{"GET", "/control-auth", "", "new_api_error"},
+	} {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(tc.method, tc.path, nil))
+		var result struct {
+			Error map[string]string `json:"error"`
+		}
+		err := json.Unmarshal(w.Body.Bytes(), &result)
+		if w.Code != http.StatusUnauthorized || err != nil || result.Error["code"] != tc.wantCode ||
+			result.Error["type"] != tc.wantType || result.Error["message"] == "" {
+			t.Fatalf("%s %s: unexpected HTTP %d body %s", tc.method, tc.path, w.Code, w.Body.String())
+		}
+		if tc.wantType == "Unauthorized" {
+			if value, present := result.Error["param"]; !present || value != "" {
+				t.Fatalf("%s: missing or invalid error param", tc.method)
+			}
+		}
+	}
+}
 
 func TestSurVideoPilotForwarding(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

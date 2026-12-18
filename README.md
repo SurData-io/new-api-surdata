@@ -421,3 +421,7 @@ If this project is helpful to you, welcome to give us a ⭐️ Star！
 NewAPI 公开试点已用隔离账号提交真实任务，收到排队、运行、成功及失败的 HTTPS 回调。成功回调首次返回 HTTP 503 后重投，事件 ID 保持一致，接收端返回 204。成功和失败回调正文均与所属账号的任务查询结果一致。
 
 路由测试通过，Linux 可执行文件已编译并部署。回调验收用的一次性转发由独立环境配置启用，确认后已撤销配置并停止接收器。关停后再次验证匿名请求拒绝、所属账号列表和查询成功、其他测试账号查询返回 404。超时回调尚无本次公网实测记录。
+
+### Seedance 2.5 凭证错误格式
+
+SurVideo 试点任务路由的无效或缺失凭证返回 HTTP 401，正文为 Seedance 的 AuthenticationError、Unauthorized 及空的 param 字段，保留诊断请求 ID。NewAPI 的凭证校验、账号及渠道限制继续生效，其他路由沿用原有错误格式。路由和中间件测试已通过，Linux 可执行文件已编译，独立 SQLite 网关实测匿名与合成无效 Bearer 均返回相同的 Seedance 结构。公网切换安排在超时回调探针清理后。
