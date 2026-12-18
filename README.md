@@ -412,6 +412,6 @@ If this project is helpful to you, welcome to give us a ⭐️ Star！
 本仓库的 SurVideo 入口提供 Seedance 常规版任务地址 `/survideo/api/v3/contents/generations/tasks`。试点启动时需要设置 `SURVIDEO_PILOT_URL`（SurVideo 本机 HTTP origin）、`SURVIDEO_PILOT_CHANNEL_ID`（启用且允许 Seedance 模型的渠道）、`SURVIDEO_PILOT_USER_IDS`（用逗号分隔的测试用户 ID）和 `SURVIDEO_PILOT_GATEWAY_KEY`（与 SurVideo 专用网关密钥相同）。SurVideo 的 `-public-url` 应设置为 `https://llm.surdata.io/survideo`。未设置试点地址时入口不注册。
 
 - 宿主转发任务提交、查询、列表、取消或删除以及按链接下载。回调由 SurVideo 投递，使用与各任务接口相同的 ID。
-- 素材导入、导出和删除通过同一试点渠道的 /survideo/assets 转发。宿主使用已鉴权账号的 ID，SurVideo 按账号限制素材读取和生成引用。路由回归覆盖正常转发、匿名拒绝与渠道拒绝，已编译 Linux 可执行文件。NewAPI 与 SurVideo 已用独立进程和临时数据库验证导入、跨账号限制、引用和删除。该版本尚待公网试点部署与生成验证。
+- 素材导入、导出和删除通过同一试点渠道的 /survideo/assets 转发。宿主使用已鉴权账号的 ID，SurVideo 按账号限制素材读取和生成引用。路由回归覆盖正常转发、匿名拒绝与渠道拒绝，已编译 Linux 可执行文件。NewAPI 与 SurVideo 已用独立进程和临时数据库验证导入、跨账号限制、引用和删除。试点已部署 NewAPI 12451f1。公网确认素材导入、导出、匿名与跨账号拒绝，以及授权账号提交素材引用任务。真实出片正在验收。
 - 已编译 Linux 版 NewAPI。使用临时 SQLite、独立进程和模拟生成后端，验证了提交、查询、筛选列表、取消排队任务、删除、两用户隔离、Draft ID 复用、MP4/JPEG 和 Range 下载。路由测试另覆盖缺少凭证、模型权限及 HEAD。
 - 公网隔离试点已部署至 llm.surdata.io。两个普通测试账号已实际通过鉴权、任务归属隔离、提交、查询、列表、取消、删除、下载和官方 Python SDK 的真实 H3 测试。已验证 720p 文生视频、480p Draft、首尾帧、单原片编辑以及基本图音频参考。两个试点用户的模型列表只显示 Seedance 2.5。公网回调送达、完整推理矩阵和账务仍待验收。
