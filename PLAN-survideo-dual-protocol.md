@@ -83,3 +83,5 @@ AIComing 探活已实测把 Seedance 模型请求发送至旧 OpenAI 路径，Ne
 公网部署补充方案。GPU 机的候选包通过当前中继传输缓慢，先在 llm.surdata.io 的视频路径增加过渡响应头。仅当请求为方舟视频任务路径且上游无 X-Request-ID 时，才把上游 X-Oneapi-Request-Id 作为 X-Request-ID 返回。其他上游响应保持既有代理行为。原地保留配置备份，先做 nginx -t，再 reload。用本机 TLS 和公网各核对两条路径的 401、两种请求 ID 与正文一致性、OpenAI 路径没有新增响应头。验证失败即恢复旧配置。网关候选版日后启用同名响应头时，反代不会重复添加。
 
 公网已通过反代启用补充响应头，配置通过 nginx -t 并保留原配置备份。标准和 SurVideo 前缀路径各以缺失与无效凭证验证 HTTP 401、AuthenticationError、Unauthorized、单个 X-Request-ID 与网关头及正文一致。普通 OpenAI Videos 鉴权仍维持原有错误格式。GPU 网关候选包未切换，慢速传输已停止。
+
+公网扩大为 16 个无权限用例。标准与 SurVideo 前缀分别验证提交、列表、详情、删除，缺失及无效凭证均返回 HTTP 401，响应只含单个 X-Request-ID，服务端 ID 与原网关头、错误正文一致，客户端传入 ID 不被采用。反代日志确认已生成的机械师短片在该轮发布前已有列表及详情 200、跨账号详情 404。发布后的带凭证复核仍待 GPU 管理连接恢复。
