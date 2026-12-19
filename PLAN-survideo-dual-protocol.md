@@ -52,3 +52,5 @@ AIComing 探活已实测把 Seedance 模型请求发送至旧 OpenAI 路径，Ne
 传给 SurVideo 的请求保留原始 model。任务查询返回执行模型，任务存储保留原 Endpoint ID，以便列表筛选、优先级及 Draft 复用按 Endpoint 处理。回归以至少两个登记 ID 覆盖创建、查询、筛选、媒体下载、另一账号的访问拒绝以及无权限凭证。验证原模型 ID 和 MiniMax-H3 的既有路径。编译两个项目和两个平台，再用隔离账号验收本地登记的测试 ID。
 
 本地独立进程和临时 SQLite 联调通过两个登记 ID 在三条提交路径上的真实请求及 FFmpeg 产物下载。按 Endpoint 筛选分隔两组任务。H3 专用凭证不能提交别名请求，另一账号不能读取别名任务，标准模型名与 MiniMax-H3 路由回归通过。两项目 Linux 与 Windows 可执行文件已编译。
+
+公网视频入口已启用两个隔离验收 ID。ep-surdata-seedance-acceptance-a 经方舟入口生成任务 cgt-dsjiql7wulj6nefrpc4ax74f2u，ep-surdata-seedance-acceptance-b 经 OpenAI Videos 入口生成任务 cgt-wgugk3yiuwtkyebg4zqex5lv2z。两条四秒 480p 视频均通过真实生成、跨协议查询、按 Endpoint 筛选、Range 和完整 MP4 下载。另一隔离账号查询和下载均为 404，两个 Endpoint 的列表均为空。MiniMax-H3 历史任务通过候选的三条视频路径复核。本地 Draft 回归另验证了原 Endpoint 可转正式片，另一 Endpoint 或账号不能复用。发布通过视频反代平滑切换，原 NewAPI 主进程及 H3 直连未重启。

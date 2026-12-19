@@ -442,4 +442,4 @@ SurVideo 试点任务路由的无效或缺失凭证返回 HTTP 401，正文为 S
 
 ### 配置本地 Endpoint ID
 
-通过 SURVIDEO_PILOT_ENDPOINT_IDS 登记逗号分隔的 Endpoint ID，并为 SurVideo 逐个设置相同的 -endpoint-id。登记 ID 接受方舟及 OpenAI 视频请求，沿用标准 Seedance 模型的渠道与凭证权限。按 Endpoint ID 筛选任务时，只返回以该 ID 提交且属于当前账号的任务。已通过两个 ID 的隔离网关联调及 Linux、Windows 编译。[实施计划](PLAN-survideo-dual-protocol.md)
+通过 SURVIDEO_PILOT_ENDPOINT_IDS 登记逗号分隔的 Endpoint ID，并为 SurVideo 逐个设置相同的 -endpoint-id。登记 ID 接受方舟及 OpenAI 视频请求，沿用标准 Seedance 模型的渠道与凭证权限。按 Endpoint ID 筛选任务时，只返回以该 ID 提交且属于当前账号的任务。已通过 Linux、Windows 编译。两个测试 ID 通过隔离公网账号在方舟及 OpenAI Videos 入口真实出片、按 ID 筛选及下载。[实施计划](PLAN-survideo-dual-protocol.md)
