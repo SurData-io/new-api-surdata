@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/gin-gonic/gin"
 )
@@ -21,6 +22,7 @@ func TestSurVideoUnauthorizedProtocol(t *testing.T) {
 	t.Setenv("SURVIDEO_PILOT_CALLBACK_CHECK_ORIGIN", "")
 	t.Setenv("SURVIDEO_PILOT_CALLBACK_CHECK_TOKEN", "")
 	r := gin.New()
+	r.Use(middleware.RequestId())
 	SetSurVideoRouter(r)
 	r.GET("/control-auth", middleware.TokenAuth(), func(c *gin.Context) {
 		t.Error("unauthorized control request reached handler")
@@ -31,10 +33,14 @@ func TestSurVideoUnauthorizedProtocol(t *testing.T) {
 		{"POST", surVideoPrefix + surVideoTasks, "AuthenticationError", "Unauthorized"},
 		{"GET", surVideoPrefix + surVideoTasks, "AuthenticationError", "Unauthorized"},
 		{"DELETE", surVideoPrefix + surVideoTasks + "/cgt-fixture", "AuthenticationError", "Unauthorized"},
+		{"GET", surVideoTasks, "AuthenticationError", "Unauthorized"},
+		{"DELETE", surVideoTasks + "/cgt-fixture", "AuthenticationError", "Unauthorized"},
 		{"GET", "/control-auth", "", "new_api_error"},
 	} {
 		w := httptest.NewRecorder()
-		r.ServeHTTP(w, httptest.NewRequest(tc.method, tc.path, nil))
+		req := httptest.NewRequest(tc.method, tc.path, nil)
+		req.Header.Set("X-Request-ID", "untrusted-client-id")
+		r.ServeHTTP(w, req)
 		var result struct {
 			Error map[string]string `json:"error"`
 		}
@@ -44,9 +50,16 @@ func TestSurVideoUnauthorizedProtocol(t *testing.T) {
 			t.Fatalf("%s %s: unexpected HTTP %d body %s", tc.method, tc.path, w.Code, w.Body.String())
 		}
 		if tc.wantType == "Unauthorized" {
+			id := w.Header().Get("X-Request-ID")
+			if id == "" || id == "untrusted-client-id" || id != w.Header().Get(common.RequestIdKey) ||
+				!strings.Contains(result.Error["message"], id) {
+				t.Fatalf("%s %s: request ID mismatch", tc.method, tc.path)
+			}
 			if value, present := result.Error["param"]; !present || value != "" {
 				t.Fatalf("%s: missing or invalid error param", tc.method)
 			}
+		} else if w.Header().Get("X-Request-ID") != "" {
+			t.Fatalf("%s %s: unexpected Ark request ID header", tc.method, tc.path)
 		}
 	}
 }
@@ -56,6 +69,7 @@ func TestSurVideoPilotForwarding(t *testing.T) {
 		w.Header().Set("X-Upstream-Path", r.URL.Path)
 		w.Header().Set("X-Upstream-Query", r.URL.RawQuery)
 		w.Header().Set("X-Upstream-Owner", r.Header.Get("X-SurVideo-Owner"))
+		w.Header().Set("X-Upstream-Request-Id", r.Header.Get(surVideoRequestIDHeader))
 		if r.Header.Get("Cookie") != "" || r.Header.Get("Authorization") == "Bearer test-user" {
 			t.Error("client credentials reached upstream")
 		}
@@ -79,6 +93,7 @@ func TestSurVideoPilotForwarding(t *testing.T) {
 		t.Fatalf("invalid test origin %v: %v", origin, err)
 	}
 	router := gin.New()
+	router.Use(middleware.RequestId())
 	registerSurVideoRoutes(router, origin, "bridge-secret", func(c *gin.Context) {
 		if c.GetHeader("Authorization") != "Bearer test-user" {
 			c.AbortWithStatus(http.StatusUnauthorized)
@@ -145,6 +160,12 @@ func TestSurVideoPilotForwarding(t *testing.T) {
 				t.Fatalf("got status/owner %d/%q, want %d/%q", resp.StatusCode, resp.Header.Get("X-Upstream-Owner"), tc.wantStatus, tc.wantOwner)
 			}
 			if tc.wantStatus < 300 {
+				if strings.HasPrefix(tc.path, surVideoTasks) {
+					id := resp.Header.Get("X-Request-ID")
+					if id == "" || id != resp.Header.Get(common.RequestIdKey) || id != resp.Header.Get("X-Upstream-Request-Id") {
+						t.Fatal("Ark response and forwarded request IDs differ")
+					}
+				}
 				if resp.Header.Get("X-Upstream-Path") != tc.path || resp.Header.Get("X-Upstream-Query") != tc.query || string(body) != tc.input {
 					t.Fatalf("request changed en route: %v %q", resp.Header, body)
 				}

@@ -71,3 +71,11 @@ AIComing 探活已实测把 Seedance 模型请求发送至旧 OpenAI 路径，Ne
 发布时将 SurVideo 前缀下的视频任务路径一并切到已验证的网关，确保同一错误格式和请求关联适用于原路径。素材入口、H3 直连和其他网关业务沿用既有入口。
 
 公开根路径及 SurVideo 前缀共八组参数错误通过。官方 Python SDK 在公网捕获 ArkBadRequestError，读取 InvalidParameter、BadRequest、resolution，返回的网关请求 ID 与错误消息一致。反代平滑切换视频路径，保留原主网关、上一视频槽位和 H3 服务。
+
+### 方舟视频请求 ID 响应头
+
+线上缺失凭证和无效凭证请求均返回 HTTP 401、AuthenticationError 和 Unauthorized。方舟同时返回 X-Request-ID，SurData 当前仅返回 X-Oneapi-Request-Id。
+
+在 NewAPI 请求 ID 中间件为标准和 SurVideo 前缀的方舟视频任务路径增加 X-Request-ID，值与既有服务端 ID 一致。保持其他协议的原有响应头，验证客户端自带的 ID 不进入响应、鉴权错误正文可用同一 ID 关联，并验证成功查询与列表。编译受影响的 NewAPI 可执行文件，先用独立进程联调，再复查公网两种路径。[OWASP 鉴权错误输出](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html#authentication-and-error-messages)
+
+本地聚焦用例已通过，并用独立网关进程与临时 SQLite 库复核标准和 SurVideo 前缀两条路径的缺失及无效凭证响应。新增 X-Request-ID 与既有网关头和错误正文一致。两条授权转发用例确认上游关联 ID 一致。Windows、Linux 已编译。完整 SurVideo 路由筛选中，旧的标准 H3 回退测试因夹具缺少数据库而失败，使用修改前的文件复现。公网回归待发布。

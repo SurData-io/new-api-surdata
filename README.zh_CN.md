@@ -353,3 +353,8 @@ bun run dev -- --port 5173
 <sub>Built with ❤️ by QuantumNous</sub>
 
 </div>
+
+
+### SurVideo 方舟路由的请求 ID
+
+标准和 SurVideo 前缀的方舟视频任务路径同时返回 X-Request-ID 与 X-Oneapi-Request-Id，两者使用同一个服务端生成的 ID。隔离进程已核对缺失及无效凭证返回的 401，以及错误正文的 ID 一致性。Windows、Linux 已编译，公网复核待发布。
