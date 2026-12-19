@@ -38,3 +38,9 @@ AIComing 探活已实测把 Seedance 模型请求发送至旧 OpenAI 路径，Ne
 公网验证发现，缺失或无效凭证时，方舟根路径的创建与单任务查询返回 HTTP 401，但错误结构来自 NewAPI 通用入口。已上线的方舟列表、删除及 SurVideo 前缀使用方舟的错误结构。方舟公开规范将这类错误标为 AuthenticationError。
 
 在原生插件路由注册时按方舟任务路径选择现有鉴权错误格式。选择依据为注册路径，鉴权阶段不需要读取用户请求正文。继续使用 NewAPI 凭证验证和原有账号、模型及任务归属校验。回归覆盖创建、查询、列表、删除和非方舟对照路径，编译 Linux 和 Windows 网关，使用隔离候选验证缺失和无效凭证，再检查公网切换后的鉴权和历史任务归属。[方舟错误码](https://docs.volcengine.com/docs/ark/error-codes?lang=zh)
+
+公网验证通过。根路径和 SurVideo 前缀各有 8 组缺失或无效凭证的 401 检查，OpenAI Videos 另有两组对照。两个隔离账号复核了同一真实历史任务的跨协议查询、Range 下载和跨账号 404。MiniMax-H3 的历史任务在方舟、OpenAI 及旧入口均可查询。以独立网关实例发布，平滑加载视频反代路径，原视频网关入口保留用于回滚。
+
+### 已确认的 Endpoint ID 缺口
+
+方舟的 model 字段也接收已配置的 Endpoint ID。SurVideo 单进程已有可选的 endpoint-id 参数，当前公网试点未设置该参数，NewAPI 双协议桥只匹配标准模型 ID。后续应仅识别已配置的别名，沿用本地模型权限和任务归属，并验证别名请求可创建、查询和按模型筛选。方舟用户现有 Endpoint ID 要在本地建立明确映射。[方舟创建视频任务文档](https://console.volcengine.com/ark/region:cn-beijing/docs/create-video-generation-task-api)
