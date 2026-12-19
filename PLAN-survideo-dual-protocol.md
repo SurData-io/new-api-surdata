@@ -60,3 +60,5 @@ AIComing 探活已实测把 Seedance 模型请求发送至旧 OpenAI 路径，Ne
 公网用仅有 MiniMax-H3 权限的隔离凭证提交已登记的 Seedance Endpoint ID，方舟根路径返回 400 InvalidParameter。原因是网关把模型识别和权限判断放在同一步，权限被拒绝后请求落到原生插件分支。
 
 先识别标准 Seedance 模型名或本地登记的 Endpoint ID，再执行现有用户、渠道和模型授权校验。方舟提交在权益不满足时返回 403 AccessDenied，OpenAI 视频入口返回 403 和网关的 access_denied 错误结构。保留查询与下载的任务归属校验和 404 响应，未登记的请求继续进入既有插件。验证两个名字、三条提交路径、未登录凭证、H3 回退及合法任务。编译 Linux 和 Windows，隔离验收并切换视频入口。[方舟错误码](https://console.volcengine.com/ark/region:cn-beijing/docs/error-codes)
+
+已在备用 NewAPI 实例验收并平滑切换视频转发。公网 12 组测试均以仅有 H3 权限的隔离凭证执行，标准 Seedance 模型及两个已登记 Endpoint ID 在方舟、OpenAI Videos、旧视频入口和 SurVideo 前缀均返回 HTTP 403。方舟根路径为 AccessDenied，OpenAI 两条路径为 access_denied。授权隔离账号复验了标准和 Endpoint ID 任务的跨协议查询、Range 下载和跨账号 404。MiniMax-H3 三条公开路径的历史任务查询也通过。原 NewAPI 主进程和 SurVideo 试点进程未重启。

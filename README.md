@@ -446,4 +446,4 @@ SurVideo 试点任务路由的无效或缺失凭证返回 HTTP 401，正文为 S
 
 ### 已登记视频模型的权限拒绝
 
-提交标准 Seedance 模型名或已登记的 Endpoint ID 时，网关先识别模型，再使用现有渠道、账户和模型权限。无权限的凭证在方舟视频入口得到 403 AccessDenied，在 OpenAI 视频入口得到 403 access_denied。历史任务的查询和下载仍受账号归属保护。路由全套回归、隔离网关的 12 组拒绝检查及 Linux、Windows 编译通过。[实施计划](PLAN-survideo-dual-protocol.md)
+提交标准 Seedance 模型名或已登记的 Endpoint ID 时，网关先识别模型，再使用现有渠道、账户和模型权限。无权限的凭证在方舟视频入口得到 403 AccessDenied，在 OpenAI 视频入口得到 403 access_denied。历史任务的查询和下载仍受账号归属保护。路由全套回归、Linux 和 Windows 编译通过。切换后，公网 12 组拒绝检查及授权历史任务的查询、Range 下载和跨账号隔离复验通过。[实施计划](PLAN-survideo-dual-protocol.md)
