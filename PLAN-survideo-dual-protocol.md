@@ -69,3 +69,5 @@ AIComing 探活已实测把 Seedance 模型请求发送至旧 OpenAI 路径，Ne
 已获 Seedance 权限的调用在方舟根路径缺少 model 或无法解析 JSON 时，网关直接返回方舟错误结构。解析成功且明确指定其他模型的请求继续沿用原插件。通过网关通道处理的 SurVideo 方舟同步错误携带网关生成的请求 ID。通过隔离账号验证缺字段、字段值错误、畸形 JSON、请求关联和旧任务归属。使用官方 SDK 验证错误对象能读取 code、type 和 param。
 
 发布时将 SurVideo 前缀下的视频任务路径一并切到已验证的网关，确保同一错误格式和请求关联适用于原路径。素材入口、H3 直连和其他网关业务沿用既有入口。
+
+公开根路径及 SurVideo 前缀共八组参数错误通过。官方 Python SDK 在公网捕获 ArkBadRequestError，读取 InvalidParameter、BadRequest、resolution，返回的网关请求 ID 与错误消息一致。反代平滑切换视频路径，保留原主网关、上一视频槽位和 H3 服务。
