@@ -44,3 +44,11 @@ AIComing 探活已实测把 Seedance 模型请求发送至旧 OpenAI 路径，Ne
 ### 已确认的 Endpoint ID 缺口
 
 方舟的 model 字段也接收已配置的 Endpoint ID。SurVideo 单进程已有可选的 endpoint-id 参数，当前公网试点未设置该参数，NewAPI 双协议桥只匹配标准模型 ID。后续应仅识别已配置的别名，沿用本地模型权限和任务归属，并验证别名请求可创建、查询和按模型筛选。方舟用户现有 Endpoint ID 要在本地建立明确映射。[方舟创建视频任务文档](https://console.volcengine.com/ark/region:cn-beijing/docs/create-video-generation-task-api)
+
+### 本地 Endpoint ID 映射实施
+
+通过 NewAPI 的 SURVIDEO_PILOT_ENDPOINT_IDS 配置一组逗号分隔的 Endpoint ID。SurVideo 以可重复的 -endpoint-id 参数注册同一组 ID。启用前用相同的值检查两端配置。方舟、OpenAI 标准和旧提交入口只识别已配置 ID，继续执行标准 Seedance 模型的渠道和凭证校验，其他模型及未登记 ID 仍由原路由处理。
+
+传给 SurVideo 的请求保留原始 model。任务查询返回执行模型，任务存储保留原 Endpoint ID，以便列表筛选、优先级及 Draft 复用按 Endpoint 处理。回归以至少两个登记 ID 覆盖创建、查询、筛选、媒体下载、另一账号的访问拒绝以及无权限凭证。验证原模型 ID 和 MiniMax-H3 的既有路径。编译两个项目和两个平台，再用隔离账号验收本地登记的测试 ID。
+
+本地独立进程和临时 SQLite 联调通过两个登记 ID 在三条提交路径上的真实请求及 FFmpeg 产物下载。按 Endpoint 筛选分隔两组任务。H3 专用凭证不能提交别名请求，另一账号不能读取别名任务，标准模型名与 MiniMax-H3 路由回归通过。两项目 Linux 与 Windows 可执行文件已编译。

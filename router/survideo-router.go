@@ -66,6 +66,18 @@ func SetSurVideoRouter(router *gin.Engine) *surVideoBridge {
 			model.IsChannelEnabledForGroupModel(group, surVideoModel, channel)
 	}
 	bridge := registerSurVideoRoutes(router, upstream, key, middleware.TokenAuthWithUnauthorizedResponse(surVideoUnauthorized), channels)
+	bridge.endpointIDs = make(map[string]struct{})
+	for _, value := range strings.Split(os.Getenv("SURVIDEO_PILOT_ENDPOINT_IDS"), ",") {
+		id := strings.TrimSpace(value)
+		if id == "" {
+			continue
+		}
+		if !strings.HasPrefix(id, "ep-") || len(id) == len("ep-") || strings.ContainsAny(id, " \t\r\n") {
+			log.Print("Ignored invalid SurVideo pilot Endpoint ID")
+			continue
+		}
+		bridge.endpointIDs[id] = struct{}{}
+	}
 	bridge.registerRootAliases(router)
 	registerSurVideoCallbackCheck(router, os.Getenv("SURVIDEO_PILOT_CALLBACK_CHECK_ORIGIN"), os.Getenv("SURVIDEO_PILOT_CALLBACK_CHECK_TOKEN"))
 	return bridge

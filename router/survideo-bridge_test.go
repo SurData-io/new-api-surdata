@@ -44,6 +44,7 @@ func TestSurVideoBridgeKeepsProtocolAndAccountScope(t *testing.T) {
 	bridge := registerSurVideoRoutes(engine, origin, "loopback-test", auth, func(c *gin.Context) bool {
 		return c.GetInt("id") == 101
 	})
+	bridge.endpointIDs = map[string]struct{}{"ep-alpha": {}, "ep-beta": {}}
 	fallback := func(c *gin.Context) { c.Status(http.StatusNoContent) }
 	engine.POST(openAIVideoPath, auth, bridge.routeOpenAISubmit, bridge.limitOpenAISubmit, bridge.dispatch, fallback)
 	engine.POST(openAILegacyVideoPath, auth, bridge.dispatch, fallback)
@@ -60,6 +61,11 @@ func TestSurVideoBridgeKeepsProtocolAndAccountScope(t *testing.T) {
 		{"standard Seedance", http.MethodPost, openAIVideoPath, "allowed", surVideoModel, openAIVideoPath, 200},
 		{"legacy Seedance", http.MethodPost, openAILegacyVideoPath, "allowed", surVideoModel, openAIVideoPath, 200},
 		{"Ark Seedance", http.MethodPost, surVideoTasks, "allowed", surVideoModel, surVideoTasks, 200},
+		{"Ark registered Endpoint", http.MethodPost, surVideoTasks, "allowed", "ep-alpha", surVideoTasks, 200},
+		{"OpenAI second Endpoint", http.MethodPost, openAIVideoPath, "allowed", "ep-beta", openAIVideoPath, 200},
+		{"legacy registered Endpoint", http.MethodPost, openAILegacyVideoPath, "allowed", "ep-alpha", openAIVideoPath, 200},
+		{"unknown Endpoint fallback", http.MethodPost, surVideoTasks, "allowed", "ep-unregistered", "", 204},
+		{"gated Endpoint fallback", http.MethodPost, surVideoTasks, "denied", "ep-alpha", "", 204},
 		{"standard H3 fallback", http.MethodPost, openAIVideoPath, "allowed", "MiniMax-H3", "", 204},
 		{"legacy H3 fallback", http.MethodPost, openAILegacyVideoPath, "allowed", "MiniMax-H3", "", 204},
 		{"Ark H3 fallback", http.MethodPost, surVideoTasks, "allowed", "MiniMax-H3", "", 204},

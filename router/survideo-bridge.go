@@ -25,8 +25,9 @@ var nativeVideoEndpointLimit = middleware.TaskPluginEndpointOnly(videoBridgeRate
 var nativeVideoEndpoint = middleware.RouteTaskPluginEndpoint()
 
 type surVideoBridge struct {
-	allowed surVideoGate
-	forward func(*gin.Context, string, string)
+	allowed     surVideoGate
+	endpointIDs map[string]struct{}
+	forward     func(*gin.Context, string, string)
 }
 
 func (b *surVideoBridge) servesModel(c *gin.Context) bool {
@@ -42,7 +43,8 @@ func (b *surVideoBridge) servesModel(c *gin.Context) bool {
 		}
 		return false
 	}
-	return body.Model == surVideoModel
+	_, registered := b.endpointIDs[body.Model]
+	return body.Model == surVideoModel || registered
 }
 
 func (b *surVideoBridge) routeOpenAISubmit(c *gin.Context) {

@@ -439,3 +439,7 @@ SurVideo 试点任务路由的无效或缺失凭证返回 HTTP 401，正文为 S
 ### 方舟视频根路径的鉴权错误
 
 在方舟视频任务根路径创建或查询单条任务时，缺少有效凭证会返回 HTTP 401 和标准的 AuthenticationError。列表、删除以及 SurVideo 前缀使用相同错误结构。原生插件入口按方舟路径选择错误格式，在验证凭证时无需解析请求体。模型权限、账号归属和下载校验继续由原有鉴权和任务处理逻辑执行。路由、中间件和插件回归及 Linux、Windows 网关编译通过。公网根路径与 SurVideo 前缀的创建、查询、列表及删除都已通过缺失和无效凭证检查，OpenAI Videos 的鉴权错误格式也已复验。见 [实施计划](PLAN-survideo-dual-protocol.md)。
+
+### 配置本地 Endpoint ID
+
+通过 SURVIDEO_PILOT_ENDPOINT_IDS 登记逗号分隔的 Endpoint ID，并为 SurVideo 逐个设置相同的 -endpoint-id。登记 ID 接受方舟及 OpenAI 视频请求，沿用标准 Seedance 模型的渠道与凭证权限。按 Endpoint ID 筛选任务时，只返回以该 ID 提交且属于当前账号的任务。已通过两个 ID 的隔离网关联调及 Linux、Windows 编译。[实施计划](PLAN-survideo-dual-protocol.md)
