@@ -18,3 +18,17 @@ AIComing 探活已实测把 Seedance 模型请求发送至旧 OpenAI 路径，Ne
 公网反代在北京时间 12 月 19 日 04:48:07 记录到 `POST /v1/videos/generations` 返回 400。同一时刻的 NewAPI 日志记录模型 `doubao-seedance-2-5-260628` 被 Hailuo 路由拒绝，随后 xAI 适配器报缺少 `prompt`。这是旧网关的视频路由和请求格式选择问题，在推理开始前发生。
 
 发布先启动只监听回环地址的网关候选，使用从节点模式复用现有鉴权和任务数据库。用已经成功的 Seedance 隔离任务核验两协议共用 ID、查询、Range 下载及跨账号拒绝。通过后再启用独立回环中继，平滑加载 Nginx 视频路径配置，保持原网关执行后台任务。最后用隔离账号跑两个模型在两协议下的真实视频创建、查询和下载，并复测 AIComing 使用的旧提交路径。任何健康检查失败时保留或恢复现网反代路径。
+
+## 公网验收
+
+已平滑加载视频路由配置，共享网关主进程和 H3 推理进程没有重启。候选网关和回环中继已设为开机启动。通过隔离账号提交以下四秒 480p 视频，逐项查询成功并经公网下载 MP4。
+
+| 协议与入口 | 模型 | 任务 ID |
+| --- | --- | --- |
+| OpenAI Videos | MiniMax-H3 | task_Tiwvlye6TdEoWjCMPy1pAp0Khwml1dAE |
+| OpenAI Videos | Seedance 2.5 | cgt-6iz74ukry3rvrjq6neqdgybq25 |
+| 方舟视频任务 | MiniMax-H3 | task_0YF21b9zeg2PU7M9xkBJMiRCGJ45dUoE |
+| 方舟视频任务 | Seedance 2.5 | cgt-4chgjx4qt5qnysvdfiyvlqdwpe |
+| 旧版 OpenAI 视频提交路径，方舟请求体 | Seedance 2.5 | cgt-y47rnyg5hmmpptl2zrq4trs5rd |
+
+对 Seedance 任务验证了跨协议查询、Range 下载及另一隔离账号查询和下载返回 404。H3 历史任务可通过三条公开路径查询。MiniMax-H3 方舟提交初次因隔离验收账号额度不足返回 403，补足该账号后提交与下载通过。AIComing 的账号配置和额度沿用原值。这次验收覆盖上述真实文生请求和任务交付流程。
