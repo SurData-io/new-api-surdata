@@ -10,11 +10,15 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func SetTaskPluginProtocolRouter(router *gin.Engine) {
+func SetTaskPluginProtocolRouter(router *gin.Engine, bridges ...*surVideoBridge) {
+	var bridge *surVideoBridge
+	if len(bridges) > 0 {
+		bridge = bridges[0]
+	}
 	for _, protocol := range pluginruntime.HostProtocols() {
 		for _, operation := range protocol.Operations {
 			for _, method := range operation.Methods {
-				handlers, err := taskPluginProtocolHandlers(protocol.Name, operation.Name)
+				handlers, err := taskPluginProtocolHandlers(protocol.Name, operation.Name, bridge)
 				if err != nil {
 					panic(err)
 				}
@@ -24,7 +28,7 @@ func SetTaskPluginProtocolRouter(router *gin.Engine) {
 	}
 }
 
-func taskPluginProtocolHandlers(protocol, operation string) ([]gin.HandlerFunc, error) {
+func taskPluginProtocolHandlers(protocol, operation string, bridge *surVideoBridge) ([]gin.HandlerFunc, error) {
 	switch protocol + "." + operation {
 	case "openai_responses.create":
 		return []gin.HandlerFunc{
@@ -45,15 +49,15 @@ func taskPluginProtocolHandlers(protocol, operation string) ([]gin.HandlerFunc, 
 	case "openai_video.create":
 		return []gin.HandlerFunc{
 			middleware.RouteTag("relay"), middleware.TokenAuth(), middleware.SystemPerformanceCheck(),
-			middleware.RouteTaskPluginEndpoint(), middleware.TaskPluginEndpointOnly(middleware.ModelRequestRateLimit()), middleware.PrepareTaskPluginEndpoint(), middleware.Distribute(),
+			bridge.routeOpenAISubmit, bridge.limitOpenAISubmit, bridge.dispatch, middleware.PrepareTaskPluginEndpoint(), middleware.Distribute(),
 			func(c *gin.Context) { controller.RelayTaskPluginEndpoint(c, controller.RelayTask) },
 		}, nil
 	case "openai_responses.retrieve":
 		return []gin.HandlerFunc{middleware.RouteTag("relay"), middleware.TokenAuth(), controller.RetrieveTaskPluginResponse}, nil
 	case "openai_video.retrieve":
-		return []gin.HandlerFunc{middleware.RouteTag("relay"), middleware.TokenAuth(), defaultPluginDispatcher.handOffNativeTaskQuery, middleware.Distribute(), controller.RelayTaskFetch}, nil
+		return []gin.HandlerFunc{middleware.RouteTag("relay"), middleware.TokenAuth(), bridge.dispatch, defaultPluginDispatcher.handOffNativeTaskQuery, middleware.Distribute(), controller.RelayTaskFetch}, nil
 	case "openai_video.content":
-		return []gin.HandlerFunc{middleware.RouteTag("relay"), middleware.TokenAuth(), controller.VideoProxy}, nil
+		return []gin.HandlerFunc{middleware.RouteTag("relay"), middleware.TokenAuth(), bridge.dispatch, controller.VideoProxy}, nil
 	default:
 		return nil, fmt.Errorf("host protocol registry operation %s.%s has no handler", protocol, operation)
 	}

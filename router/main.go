@@ -16,11 +16,11 @@ func SetRouter(router *gin.Engine, assets WebAssets) {
 	SetApiRouter(router)
 	SetDashboardRouter(router)
 	SetRelayRouter(router)
-	SetTaskPluginProtocolRouter(router)
+	videoBridge := SetSurVideoRouter(router)
+	SetTaskPluginProtocolRouter(router, videoBridge)
 	SetVideoRouter(router)
-	SetSurVideoRouter(router)
 	SetTaskRouter(router)
-	pluginDispatcher := SetPluginRouter(router)
+	pluginDispatcher := SetPluginRouter(router, videoBridge)
 	frontendBaseUrl := os.Getenv("FRONTEND_BASE_URL")
 	if common.IsMasterNode && frontendBaseUrl != "" {
 		frontendBaseUrl = ""

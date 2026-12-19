@@ -1,0 +1,16 @@
+# 两种视频协议同时接入 MiniMax-H3 和 Seedance 2.5
+
+AIComing 探活已实测把 Seedance 模型请求发送至旧 OpenAI 路径，NewAPI 在路由阶段返回 400。现有 H3 已可通过 OpenAI 视频路径及方舟任务路径创建和查询。Seedance 试点只能通过带 SurVideo 前缀的方舟路径使用。现在以请求协议决定字段和响应格式，以模型标识决定实际处理路径。
+
+| 协议 | 创建入口 | MiniMax-H3 | doubao-seedance-2-5-260628 |
+| --- | --- | --- | --- |
+| OpenAI Videos 兼容格式 | /v1/videos、/v1/videos/generations | 沿用 Hailuo 原入口 | 转到隔离 SurVideo 的 OpenAI 格式适配 |
+| 方舟任务格式 | /api/v3/contents/generations/tasks | 沿用 Hailuo 方舟入口 | 转到隔离 SurVideo 的方舟入口 |
+
+1. 保留当前 /survideo/api/v3 兼容入口。桥接只覆盖精确的 Seedance 模型标识和 SurVideo 任务 ID，沿用 NewAPI Bearer 鉴权、现有用户白名单、模型限制、渠道和限流。将网关认证后的用户 ID 作为归属传给已配置的回环 SurVideo。H3 和其他已有模型保留原有处理链。拒绝访问其他账号任务。
+2. OpenAI 路径接收 JSON 或常用 multipart，映射 prompt、seconds、size 和首帧参考；兼容旧入口携带方舟 content 的调用。提交只创建一次，查询返回 OpenAI 状态及视频信息，标准和旧下载路径均按任务归属提供文件。方舟入口继续使用原有 Seedance 参数、查询、列表、取消或删除及回调语义。同一 Seedance 任务在两个协议中返回同一任务 ID。现有 H3 计费和任务查询保持原路径。
+3. 在两仓库进行请求、状态、文件下载、跨账号、模型权限、限流以及别的模型继续走既有路由的回归。确认 OpenAI 兼容范围以 SurData 提供的视频任务功能为准。OpenAI 原 Sora 服务不参与。编译 Linux、Windows 候选文件并记录两仓库本地 main 提交，隔离试点以四个协议与模型组合真实提交、查询和下载，在队列空闲时才切换服务。
+
+参考 [OpenAI 视频创建](https://developers.openai.com/api/reference/resources/videos/methods/create)、[OpenAI 视频下载](https://developers.openai.com/api/reference/resources/videos/methods/download_content) 和 [方舟任务创建](https://console.volcengine.com/ark/region:cn-beijing/docs/create-video-generation-task-api)。
+
+本地隔离 NewAPI 与 SurVideo 联调已验证两个模型分别通过 OpenAI 标准路径、OpenAI 旧路径和方舟任务路径提交、查询及下载。Seedance 的同一任务 ID 已切换协议查询，跨账号查询、下载拒绝，带 Range 的旧路径取回视频头。路由测试及 Linux、Windows 可执行文件编译均通过。上述为本地联调，公网生产仍需要运行切换与真实推理验收。

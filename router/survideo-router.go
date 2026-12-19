@@ -26,10 +26,10 @@ const (
 
 type surVideoGate func(*gin.Context) bool
 
-func SetSurVideoRouter(router *gin.Engine) {
+func SetSurVideoRouter(router *gin.Engine) *surVideoBridge {
 	base := os.Getenv("SURVIDEO_PILOT_URL")
 	if base == "" {
-		return
+		return nil
 	}
 	upstream, err := url.Parse(base)
 	channel, channelErr := strconv.Atoi(os.Getenv("SURVIDEO_PILOT_CHANNEL_ID"))
@@ -38,14 +38,14 @@ func SetSurVideoRouter(router *gin.Engine) {
 		id, err := strconv.Atoi(strings.TrimSpace(value))
 		if err != nil || id <= 0 {
 			log.Print("SurVideo pilot route disabled: invalid test user ID")
-			return
+			return nil
 		}
 		users[id] = struct{}{}
 	}
 	key := strings.TrimSpace(os.Getenv("SURVIDEO_PILOT_GATEWAY_KEY"))
 	if err != nil || !validSurVideoOrigin(upstream) || channelErr != nil || channel <= 0 || key == "" {
 		log.Print("SurVideo pilot route disabled: incomplete or invalid settings")
-		return
+		return nil
 	}
 
 	channels := func(c *gin.Context) bool {
@@ -65,8 +65,10 @@ func SetSurVideoRouter(router *gin.Engine) {
 		return err == nil && entry != nil && entry.Status == common.ChannelStatusEnabled &&
 			model.IsChannelEnabledForGroupModel(group, surVideoModel, channel)
 	}
-	registerSurVideoRoutes(router, upstream, key, middleware.TokenAuthWithUnauthorizedResponse(surVideoUnauthorized), channels)
+	bridge := registerSurVideoRoutes(router, upstream, key, middleware.TokenAuthWithUnauthorizedResponse(surVideoUnauthorized), channels)
+	bridge.registerRootAliases(router)
 	registerSurVideoCallbackCheck(router, os.Getenv("SURVIDEO_PILOT_CALLBACK_CHECK_ORIGIN"), os.Getenv("SURVIDEO_PILOT_CALLBACK_CHECK_TOKEN"))
+	return bridge
 }
 
 func surVideoUnauthorized(c *gin.Context) {
@@ -85,7 +87,7 @@ func validSurVideoOrigin(upstream *url.URL) bool {
 	return err == nil && host.IsLoopback() && upstream.Port() != ""
 }
 
-func registerSurVideoRoutes(router *gin.Engine, upstream *url.URL, key string, auth gin.HandlerFunc, allowed surVideoGate) {
+func registerSurVideoRoutes(router *gin.Engine, upstream *url.URL, key string, auth gin.HandlerFunc, allowed surVideoGate) *surVideoBridge {
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(req *httputil.ProxyRequest) {
 			req.SetURL(upstream)
@@ -151,4 +153,5 @@ func registerSurVideoRoutes(router *gin.Engine, upstream *url.URL, key string, a
 	}
 	router.GET(surVideoPrefix+"/mock-media/:key/:file", download)
 	router.HEAD(surVideoPrefix+"/mock-media/:key/:file", download)
+	return &surVideoBridge{allowed: allowed, forward: forward}
 }

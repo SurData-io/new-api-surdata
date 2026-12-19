@@ -431,3 +431,7 @@ NewAPI 公开试点已用隔离账号提交真实任务，收到排队、运行�
 ### Seedance 2.5 凭证错误格式
 
 SurVideo 试点任务路由的无效或缺失凭证返回 HTTP 401，正文为 Seedance 的 AuthenticationError、Unauthorized 及空的 param 字段，保留诊断请求 ID。NewAPI 的凭证校验、账号及渠道限制继续生效，其他路由沿用原有错误格式。路由和中间件测试已通过，Linux 可执行文件已编译，独立 SQLite 网关实测匿名与合成无效 Bearer 均返回相同的 Seedance 结构。超时探针清理后已上线 NewAPI 219b74e。公网复查缺失或无效凭证均返回 Seedance 格式的 HTTP 401，授权账号查询和列表通过，跨账号查询返回 HTTP 404。普通网关路由的错误格式和 AIComing 专用凭证的 MiniMax-H3 模型访问均已复核。
+
+### SurVideo 两种视频协议
+
+在 OpenAI Videos 标准入口、旧版视频提交入口及方舟视频任务入口，网关按模型名选择现有 MiniMax-H3 通道或隔离 Seedance 2.5 通道。Seedance 兼容通道继续检查原有用户白名单、模型权限及分组渠道，两个协议共用任务 ID，查询和媒体下载校验任务归属。原有 SurVideo 前缀仍可调用。本地模拟后端的六种模型与入口组合均通过创建、查询和下载，Linux 和 Windows 编译通过。公网切换与真实推理待验收。见 [实施计划](PLAN-survideo-dual-protocol.md)。

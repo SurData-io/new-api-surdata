@@ -69,14 +69,21 @@ var pluginHandoffRoutes = map[string]struct{}{
 	http.MethodPost + " /v1beta/models/*path": {},
 }
 
-func SetPluginRouter(outer *gin.Engine) gin.HandlerFunc {
+func SetPluginRouter(outer *gin.Engine, bridges ...*surVideoBridge) gin.HandlerFunc {
 	trustedProxies, _, err := common.ResolveTrustedProxies(os.Getenv("TRUSTED_PROXIES"))
 	dispatcher := defaultPluginDispatcher
 	if err != nil {
 		common.SysError(common.LogText("configure plugin router trusted proxies: %s", err.Error()))
 		return dispatcher.dispatch
 	}
-	builder := newPluginGenerationBuilder(outer.Routes(), trustedProxies, productionPluginRouteHandlers)
+	handlers := productionPluginRouteHandlers
+	if len(bridges) > 0 && bridges[0] != nil {
+		bridge := bridges[0]
+		handlers = func(generation *jsplugin.RoutingGeneration, group jsplugin.RouteGroup) []gin.HandlerFunc {
+			return pluginRouteHandlersWithVideo(generation, group, bridge)
+		}
+	}
+	builder := newPluginGenerationBuilder(outer.Routes(), trustedProxies, handlers)
 	if err = jsplugin.DefaultRegistry.SetGenerationPreparer(builder.prepare); err != nil {
 		common.SysError(common.LogText("build initial plugin router: %s", err.Error()))
 	}
@@ -106,6 +113,10 @@ func newPluginGenerationBuilder(staticRoutes []gin.RouteInfo, trustedProxies []s
 }
 
 func productionPluginRouteHandlers(generation *jsplugin.RoutingGeneration, group jsplugin.RouteGroup) []gin.HandlerFunc {
+	return pluginRouteHandlersWithVideo(generation, group, nil)
+}
+
+func pluginRouteHandlersWithVideo(generation *jsplugin.RoutingGeneration, group jsplugin.RouteGroup, bridge *surVideoBridge) []gin.HandlerFunc {
 	binding := group.Bindings[0]
 	keys := make([]string, 0, len(group.Bindings))
 	for _, candidate := range group.Bindings {
@@ -151,6 +162,7 @@ func productionPluginRouteHandlers(generation *jsplugin.RoutingGeneration, group
 		middleware.TokenAuth(),
 		middleware.SystemPerformanceCheck(),
 		middleware.ModelRequestRateLimit(),
+		bridge.dispatch,
 		middleware.PrepareTaskPluginRoute(),
 		middleware.Distribute(),
 		controller.RelayTask,

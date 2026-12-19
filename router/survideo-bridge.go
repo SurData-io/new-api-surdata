@@ -1,0 +1,137 @@
+package router
+
+import (
+	"io"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/controller"
+	"github.com/QuantumNous/new-api/middleware"
+	"github.com/gin-gonic/gin"
+)
+
+const (
+	openAIVideoPath       = "/v1/videos"
+	openAILegacyVideoPath = "/v1/videos/generations"
+	surVideoOpenAISubmit  = "survideo_openai_submit"
+)
+
+var surVideoPublicTaskID = regexp.MustCompile(`^cgt-[a-z2-7]{26}$`)
+var videoBridgeRateLimit = middleware.ModelRequestRateLimit()
+var nativeVideoEndpointLimit = middleware.TaskPluginEndpointOnly(videoBridgeRateLimit)
+var nativeVideoEndpoint = middleware.RouteTaskPluginEndpoint()
+
+type surVideoBridge struct {
+	allowed surVideoGate
+	forward func(*gin.Context, string, string)
+}
+
+func (b *surVideoBridge) servesModel(c *gin.Context) bool {
+	if b == nil || !b.allowed(c) {
+		return false
+	}
+	var body struct {
+		Model string `json:"model" form:"model"`
+	}
+	if err := common.UnmarshalBodyReusable(c, &body); err != nil {
+		if cached, err := common.GetBodyStorage(c); err == nil {
+			c.Request.Body = io.NopCloser(cached)
+		}
+		return false
+	}
+	return body.Model == surVideoModel
+}
+
+func (b *surVideoBridge) routeOpenAISubmit(c *gin.Context) {
+	if b.servesModel(c) {
+		c.Set(surVideoOpenAISubmit, true)
+		return
+	}
+	nativeVideoEndpoint(c)
+}
+
+func (b *surVideoBridge) limitOpenAISubmit(c *gin.Context) {
+	if c.GetBool(surVideoOpenAISubmit) {
+		videoBridgeRateLimit(c)
+		return
+	}
+	nativeVideoEndpointLimit(c)
+}
+
+func (b *surVideoBridge) dispatch(c *gin.Context) {
+	if b == nil {
+		return
+	}
+	path := c.Request.URL.Path
+	if c.Request.Method == http.MethodPost {
+		switch path {
+		case openAIVideoPath:
+			if !c.GetBool(surVideoOpenAISubmit) {
+				return
+			}
+		case openAILegacyVideoPath, surVideoTasks:
+			if !b.servesModel(c) {
+				return
+			}
+		default:
+			return
+		}
+		if path != surVideoTasks {
+			path = openAIVideoPath
+		}
+	} else {
+		var upstreamPath string
+		for _, prefix := range []string{surVideoTasks, openAILegacyVideoPath, openAIVideoPath} {
+			remainder, ok := strings.CutPrefix(path, prefix+"/")
+			if !ok {
+				continue
+			}
+			id, tail, hasSuffix := strings.Cut(remainder, "/")
+			if !surVideoPublicTaskID.MatchString(id) {
+				continue
+			}
+			if prefix == surVideoTasks && !hasSuffix {
+				upstreamPath = path
+			} else if prefix != surVideoTasks {
+				if !hasSuffix {
+					upstreamPath = openAIVideoPath + "/" + id
+				} else if tail == "content" {
+					upstreamPath = openAIVideoPath + "/" + id + "/content"
+				}
+			}
+			break
+		}
+		if upstreamPath == "" {
+			return
+		}
+		path = upstreamPath
+	}
+	if !b.allowed(c) {
+		c.AbortWithStatusJSON(http.StatusNotFound, gin.H{"error": gin.H{"code": "NotFound", "message": "Video generation task not found"}})
+		return
+	}
+	c.Abort()
+	b.forward(c, path, strconv.Itoa(c.GetInt("id")))
+}
+
+func (b *surVideoBridge) registerRootAliases(router *gin.Engine) {
+	ark := router.Group("", middleware.RouteTag("relay"), middleware.TokenAuthWithUnauthorizedResponse(surVideoUnauthorized))
+	ark.GET(surVideoTasks, func(c *gin.Context) {
+		if !b.allowed(c) {
+			c.JSON(http.StatusForbidden, gin.H{"error": gin.H{"code": "AccessDenied", "message": "Video generation model is unavailable for this API key"}})
+			return
+		}
+		b.forward(c, surVideoTasks, strconv.Itoa(c.GetInt("id")))
+	})
+	ark.DELETE(surVideoTasks+"/:task_id", b.dispatch, func(c *gin.Context) {
+		c.JSON(http.StatusNotFound, gin.H{"error": gin.H{"code": "NotFound", "message": "Video generation task not found"}})
+	})
+
+	legacy := router.Group(openAILegacyVideoPath, middleware.RouteTag("relay"), middleware.TokenAuth())
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		legacy.Handle(method, "/:task_id/content", b.dispatch, controller.VideoProxy)
+	}
+}
