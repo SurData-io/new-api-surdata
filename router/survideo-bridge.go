@@ -30,10 +30,7 @@ type surVideoBridge struct {
 	forward     func(*gin.Context, string, string)
 }
 
-func (b *surVideoBridge) targetsModel(c *gin.Context) bool {
-	if b == nil {
-		return false
-	}
+func surVideoSubmitModel(c *gin.Context) (string, error) {
 	var body struct {
 		Model string `json:"model" form:"model"`
 	}
@@ -41,10 +38,40 @@ func (b *surVideoBridge) targetsModel(c *gin.Context) bool {
 		if cached, err := common.GetBodyStorage(c); err == nil {
 			c.Request.Body = io.NopCloser(cached)
 		}
+		return "", err
+	}
+	return body.Model, nil
+}
+
+func (b *surVideoBridge) registeredModel(model string) bool {
+	_, registered := b.endpointIDs[model]
+	return model == surVideoModel || registered
+}
+
+func (b *surVideoBridge) targetsModel(c *gin.Context) bool {
+	if b == nil {
 		return false
 	}
-	_, registered := b.endpointIDs[body.Model]
-	return body.Model == surVideoModel || registered
+	model, err := surVideoSubmitModel(c)
+	return err == nil && b.registeredModel(model)
+}
+
+func (b *surVideoBridge) targetsArkModel(c *gin.Context) bool {
+	model, err := surVideoSubmitModel(c)
+	if err != nil || model == "" {
+		if b.allowed(c) {
+			switch {
+			case common.IsRequestBodyTooLargeError(err):
+				surVideoArkError(c, http.StatusBadRequest, "RequestBodyTooLarge", "body", "The request body exceeds the allowed size")
+			case err != nil:
+				surVideoArkError(c, http.StatusBadRequest, "InvalidParameter", "body", "Expected a JSON request body")
+			default:
+				surVideoArkError(c, http.StatusBadRequest, "MissingParameter", "model", "model: required")
+			}
+		}
+		return false
+	}
+	return b.registeredModel(model)
 }
 
 func (b *surVideoBridge) routeOpenAISubmit(c *gin.Context) {
@@ -78,8 +105,12 @@ func (b *surVideoBridge) dispatch(c *gin.Context) {
 			if !c.GetBool(surVideoOpenAISubmit) {
 				return
 			}
-		case openAILegacyVideoPath, surVideoTasks:
+		case openAILegacyVideoPath:
 			if !b.targetsModel(c) {
+				return
+			}
+		case surVideoTasks:
+			if !b.targetsArkModel(c) {
 				return
 			}
 		default:

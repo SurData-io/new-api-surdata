@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -16,6 +17,10 @@ import (
 
 func TestSurVideoBridgeKeepsProtocolAndAccountScope(t *testing.T) {
 	engine := gin.New()
+	engine.Use(func(c *gin.Context) {
+		c.Set(common.RequestIdKey, "gateway-request-fixture")
+		c.Next()
+	})
 	const id = "cgt-aaaaaaaaaaaaaaaaaaaaaaaaaa"
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(r.Body)
@@ -26,6 +31,7 @@ func TestSurVideoBridgeKeepsProtocolAndAccountScope(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]string{
 			"path": r.URL.Path, "owner": r.Header.Get("X-SurVideo-Owner"),
 			"auth": r.Header.Get("Authorization"), "body": string(body), "range": r.Header.Get("Range"),
+			"requestID": r.Header.Get(surVideoRequestIDHeader),
 		})
 	}))
 	defer upstream.Close()
@@ -91,6 +97,7 @@ func TestSurVideoBridgeKeepsProtocolAndAccountScope(t *testing.T) {
 			req.Header.Set("Authorization", "Bearer "+tc.token)
 			req.Header.Set("Content-Type", "application/json")
 			req.Header.Set("X-SurVideo-Owner", "999")
+			req.Header.Set(surVideoRequestIDHeader, "untrusted-fixture")
 			req.Header.Set("Range", "bytes=0-99")
 			res, err := gateway.Client().Do(req)
 			require.NoError(t, err)
@@ -121,6 +128,28 @@ func TestSurVideoBridgeKeepsProtocolAndAccountScope(t *testing.T) {
 			assert.Equal(t, "Bearer loopback-test", got["auth"])
 			assert.Equal(t, body, got["body"])
 			assert.Equal(t, "bytes=0-99", got["range"])
+			assert.Equal(t, "gateway-request-fixture", got["requestID"])
 		})
+	}
+
+	for _, tc := range []struct{ body, code, param string }{
+		{`{"content":[]}`, "MissingParameter", "model"},
+		{`{"model":`, "InvalidParameter", "body"},
+	} {
+		req, err := http.NewRequest(http.MethodPost, gateway.URL+surVideoTasks, strings.NewReader(tc.body))
+		require.NoError(t, err)
+		req.Header.Set("Authorization", "Bearer allowed")
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := gateway.Client().Do(req)
+		require.NoError(t, err)
+		var body struct{ Error map[string]string }
+		decodeErr := json.NewDecoder(resp.Body).Decode(&body)
+		resp.Body.Close()
+		require.NoError(t, decodeErr)
+		require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+		assert.Equal(t, tc.code, body.Error["code"])
+		assert.Equal(t, tc.param, body.Error["param"])
+		assert.Equal(t, "BadRequest", body.Error["type"])
+		assert.Contains(t, body.Error["message"], "gateway-request-fixture")
 	}
 }

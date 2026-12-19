@@ -18,10 +18,11 @@ import (
 )
 
 const (
-	surVideoPrefix = "/survideo"
-	surVideoAssets = "/assets"
-	surVideoTasks  = "/api/v3/contents/generations/tasks"
-	surVideoModel  = "doubao-seedance-2-5-260628"
+	surVideoPrefix          = "/survideo"
+	surVideoAssets          = "/assets"
+	surVideoTasks           = "/api/v3/contents/generations/tasks"
+	surVideoModel           = "doubao-seedance-2-5-260628"
+	surVideoRequestIDHeader = "X-SurVideo-Request-Id"
 )
 
 type surVideoGate func(*gin.Context) bool
@@ -84,9 +85,14 @@ func SetSurVideoRouter(router *gin.Engine) *surVideoBridge {
 }
 
 func surVideoUnauthorized(c *gin.Context) {
-	message := common.MessageWithRequestId("The API key in the request is missing or invalid.", c.GetString(common.RequestIdKey))
-	c.JSON(http.StatusUnauthorized, gin.H{"error": gin.H{
-		"code": "AuthenticationError", "message": message, "param": "", "type": "Unauthorized",
+	surVideoArkError(c, http.StatusUnauthorized, "AuthenticationError", "", "The API key in the request is missing or invalid.")
+}
+
+func surVideoArkError(c *gin.Context, status int, code, param, message string) {
+	c.AbortWithStatusJSON(status, gin.H{"error": gin.H{
+		"code": code, "param": param,
+		"message": common.MessageWithRequestId(message, c.GetString(common.RequestIdKey)),
+		"type":    strings.ReplaceAll(http.StatusText(status), " ", ""),
 	}})
 }
 
@@ -113,6 +119,9 @@ func registerSurVideoRoutes(router *gin.Engine, upstream *url.URL, key string, a
 			if owner := req.In.Header.Get("X-SurVideo-Owner"); owner != "" {
 				req.Out.Header.Set("X-SurVideo-Owner", owner)
 				req.Out.Header.Set("Authorization", "Bearer "+key)
+				if id := req.In.Header.Get(surVideoRequestIDHeader); id != "" {
+					req.Out.Header.Set(surVideoRequestIDHeader, id)
+				}
 			}
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
@@ -127,8 +136,12 @@ func registerSurVideoRoutes(router *gin.Engine, upstream *url.URL, key string, a
 		req.URL.Path = path
 		req.URL.RawPath = ""
 		req.Header.Del("X-SurVideo-Owner")
+		req.Header.Del(surVideoRequestIDHeader)
 		if owner != "" {
 			req.Header.Set("X-SurVideo-Owner", owner)
+			if id := c.GetString(common.RequestIdKey); id != "" {
+				req.Header.Set(surVideoRequestIDHeader, id)
+			}
 		}
 		proxy.ServeHTTP(c.Writer, req)
 	}
