@@ -14,3 +14,7 @@ AIComing 探活已实测把 Seedance 模型请求发送至旧 OpenAI 路径，Ne
 参考 [OpenAI 视频创建](https://developers.openai.com/api/reference/resources/videos/methods/create)、[OpenAI 视频下载](https://developers.openai.com/api/reference/resources/videos/methods/download_content) 和 [方舟任务创建](https://console.volcengine.com/ark/region:cn-beijing/docs/create-video-generation-task-api)。
 
 本地隔离 NewAPI 与 SurVideo 联调已验证两个模型分别通过 OpenAI 标准路径、OpenAI 旧路径和方舟任务路径提交、查询及下载。Seedance 的同一任务 ID 已切换协议查询，跨账号查询、下载拒绝，带 Range 的旧路径取回视频头。路由测试及 Linux、Windows 可执行文件编译均通过。上述为本地联调，公网生产仍需要运行切换与真实推理验收。
+
+公网反代在北京时间 12 月 19 日 04:48:07 记录到 `POST /v1/videos/generations` 返回 400。同一时刻的 NewAPI 日志记录模型 `doubao-seedance-2-5-260628` 被 Hailuo 路由拒绝，随后 xAI 适配器报缺少 `prompt`。这是旧网关的视频路由和请求格式选择问题，在推理开始前发生。
+
+发布先启动只监听回环地址的网关候选，使用从节点模式复用现有鉴权和任务数据库。用已经成功的 Seedance 隔离任务核验两协议共用 ID、查询、Range 下载及跨账号拒绝。通过后再启用独立回环中继，平滑加载 Nginx 视频路径配置，保持原网关执行后台任务。最后用隔离账号跑两个模型在两协议下的真实视频创建、查询和下载，并复测 AIComing 使用的旧提交路径。任何健康检查失败时保留或恢复现网反代路径。
