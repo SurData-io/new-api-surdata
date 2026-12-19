@@ -435,3 +435,7 @@ SurVideo 试点任务路由的无效或缺失凭证返回 HTTP 401，正文为 S
 ### SurVideo 两种视频协议
 
 在 OpenAI Videos 标准入口、旧版视频提交入口及方舟视频任务入口，网关按模型名选择现有 MiniMax-H3 通道或隔离 Seedance 2.5 通道。Seedance 兼容通道继续检查原有用户白名单、模型权限及分组渠道，两个协议共用任务 ID，查询和媒体下载校验任务归属。原有 SurVideo 前缀仍可调用。本地模拟后端的六种模型与入口组合均通过创建、查询和下载，Linux 和 Windows 编译通过。已通过公网隔离账号验证两个模型在 OpenAI Videos 和方舟视频任务入口创建、查询及下载真实视频。AIComing 使用的旧提交路径也用方舟请求体成功生成 Seedance 2.5 视频。视频入口由独立网关实例接收，原实例继续执行后台任务，原 SurVideo 前缀及渠道权限继续生效。见 [实施计划](PLAN-survideo-dual-protocol.md)。
+
+### 方舟视频根路径的鉴权错误
+
+在方舟视频任务根路径创建或查询单条任务时，缺少有效凭证会返回 HTTP 401 和标准的 AuthenticationError。列表、删除以及 SurVideo 前缀使用相同错误结构。原生插件入口按方舟路径选择错误格式，在验证凭证时无需解析请求体。模型权限、账号归属和下载校验继续由原有鉴权和任务处理逻辑执行。完整路由测试及 Linux、Windows 网关编译通过，公网发布验收见 [实施计划](PLAN-survideo-dual-protocol.md)。

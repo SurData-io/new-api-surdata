@@ -156,10 +156,14 @@ func pluginRouteHandlersWithVideo(generation *jsplugin.RoutingGeneration, group 
 			c.Writer.Status(),
 		)
 	}
+	auth := middleware.TokenAuth()
+	if group.Shape == surVideoTasks || group.Shape == surVideoTasks+"/:" {
+		auth = middleware.TokenAuthWithUnauthorizedResponse(surVideoUnauthorized)
+	}
 	return []gin.HandlerFunc{
 		pinRoute,
 		middleware.NativeRouteCredential(keys...),
-		middleware.TokenAuth(),
+		auth,
 		middleware.SystemPerformanceCheck(),
 		middleware.ModelRequestRateLimit(),
 		bridge.dispatch,

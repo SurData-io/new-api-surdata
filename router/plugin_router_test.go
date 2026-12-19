@@ -2,6 +2,7 @@ package router
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"go/ast"
@@ -1205,4 +1206,39 @@ func TestNewAPIReservedKeysMatchHostRoutes(t *testing.T) {
 		}
 	}
 	assert.Equal(t, slices.Sorted(maps.Keys(keys)), pluginkit.NewAPIReservedKeys())
+}
+
+func TestNativeVideoRoutesReturnProtocolUnauthorized(t *testing.T) {
+	plugin := compileRouterPlugin(t, "video-auth", "1.0.0", `[
+		{method:"POST",path:"/api/v3/contents/generations/tasks",type:"submit"},
+		{method:"GET",path:"/api/v3/contents/generations/tasks/:id",type:"query"},
+		{method:"POST",path:"/v1/videos/generations",type:"submit"}
+	]`)
+	outer, registry := newPluginRouterTest(t, []*jsplugin.LoadedPlugin{plugin}, productionPluginRouteHandlers)
+	outer.NoRoute((&pluginRouteDispatcher{registry: registry}).dispatch)
+	for _, tc := range []struct {
+		method, path, code, errorType string
+	}{
+		{http.MethodPost, surVideoTasks, "AuthenticationError", "Unauthorized"},
+		{http.MethodGet, surVideoTasks + "/cgt-aaaaaaaaaaaaaaaaaaaaaaaaaa", "AuthenticationError", "Unauthorized"},
+		{http.MethodPost, openAILegacyVideoPath, "", "new_api_error"},
+	} {
+		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
+			resp := performPluginRequest(outer, tc.method, tc.path)
+			require.Equal(t, http.StatusUnauthorized, resp.Code)
+			var decoded struct {
+				Error map[string]string `json:"error"`
+			}
+			require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &decoded))
+			assert.Equal(t, tc.code, decoded.Error["code"])
+			assert.Equal(t, tc.errorType, decoded.Error["type"])
+			assert.NotEmpty(t, decoded.Error["message"])
+			if tc.errorType == "Unauthorized" {
+				param, present := decoded.Error["param"]
+				assert.True(t, present)
+				assert.Empty(t, param)
+				assert.Contains(t, decoded.Error["message"], "request-phase-two")
+			}
+		})
+	}
 }
