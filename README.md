@@ -443,3 +443,7 @@ SurVideo 试点任务路由的无效或缺失凭证返回 HTTP 401，正文为 S
 ### 配置本地 Endpoint ID
 
 通过 SURVIDEO_PILOT_ENDPOINT_IDS 登记逗号分隔的 Endpoint ID，并为 SurVideo 逐个设置相同的 -endpoint-id。登记 ID 接受方舟及 OpenAI 视频请求，沿用标准 Seedance 模型的渠道与凭证权限。按 Endpoint ID 筛选任务时，只返回以该 ID 提交且属于当前账号的任务。已通过 Linux、Windows 编译。两个测试 ID 通过隔离公网账号在方舟及 OpenAI Videos 入口真实出片、按 ID 筛选及下载。[实施计划](PLAN-survideo-dual-protocol.md)
+
+### 已登记视频模型的权限拒绝
+
+提交标准 Seedance 模型名或已登记的 Endpoint ID 时，网关先识别模型，再使用现有渠道、账户和模型权限。无权限的凭证在方舟视频入口得到 403 AccessDenied，在 OpenAI 视频入口得到 403 access_denied。历史任务的查询和下载仍受账号归属保护。路由全套回归、隔离网关的 12 组拒绝检查及 Linux、Windows 编译通过。[实施计划](PLAN-survideo-dual-protocol.md)

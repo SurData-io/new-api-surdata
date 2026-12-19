@@ -30,8 +30,8 @@ type surVideoBridge struct {
 	forward     func(*gin.Context, string, string)
 }
 
-func (b *surVideoBridge) servesModel(c *gin.Context) bool {
-	if b == nil || !b.allowed(c) {
+func (b *surVideoBridge) targetsModel(c *gin.Context) bool {
+	if b == nil {
 		return false
 	}
 	var body struct {
@@ -48,7 +48,11 @@ func (b *surVideoBridge) servesModel(c *gin.Context) bool {
 }
 
 func (b *surVideoBridge) routeOpenAISubmit(c *gin.Context) {
-	if b.servesModel(c) {
+	if b.targetsModel(c) {
+		if !b.allowed(c) {
+			surVideoAccessDenied(c)
+			return
+		}
 		c.Set(surVideoOpenAISubmit, true)
 		return
 	}
@@ -75,7 +79,7 @@ func (b *surVideoBridge) dispatch(c *gin.Context) {
 				return
 			}
 		case openAILegacyVideoPath, surVideoTasks:
-			if !b.servesModel(c) {
+			if !b.targetsModel(c) {
 				return
 			}
 		default:
@@ -112,6 +116,10 @@ func (b *surVideoBridge) dispatch(c *gin.Context) {
 		path = upstreamPath
 	}
 	if !b.allowed(c) {
+		if c.Request.Method == http.MethodPost {
+			surVideoAccessDenied(c)
+			return
+		}
 		c.AbortWithStatusJSON(http.StatusNotFound, gin.H{"error": gin.H{"code": "NotFound", "message": "Video generation task not found"}})
 		return
 	}
@@ -119,11 +127,22 @@ func (b *surVideoBridge) dispatch(c *gin.Context) {
 	b.forward(c, path, strconv.Itoa(c.GetInt("id")))
 }
 
+func surVideoAccessDenied(c *gin.Context) {
+	message := common.MessageWithRequestId("Video generation model is unavailable for this API key", c.GetString(common.RequestIdKey))
+	detail := gin.H{"code": "AccessDenied", "type": "Forbidden", "message": message, "param": ""}
+	switch c.Request.URL.Path {
+	case openAIVideoPath, openAILegacyVideoPath:
+		detail["code"] = "access_denied"
+		detail["type"] = "new_api_error"
+	}
+	c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": detail})
+}
+
 func (b *surVideoBridge) registerRootAliases(router *gin.Engine) {
 	ark := router.Group("", middleware.RouteTag("relay"), middleware.TokenAuthWithUnauthorizedResponse(surVideoUnauthorized))
 	ark.GET(surVideoTasks, func(c *gin.Context) {
 		if !b.allowed(c) {
-			c.JSON(http.StatusForbidden, gin.H{"error": gin.H{"code": "AccessDenied", "message": "Video generation model is unavailable for this API key"}})
+			surVideoAccessDenied(c)
 			return
 		}
 		b.forward(c, surVideoTasks, strconv.Itoa(c.GetInt("id")))

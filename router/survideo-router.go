@@ -138,7 +138,7 @@ func registerSurVideoRoutes(router *gin.Engine, upstream *url.URL, key string, a
 		return func(c *gin.Context) {
 			user := c.GetInt("id")
 			if user <= 0 || !allowed(c) {
-				c.JSON(http.StatusForbidden, gin.H{"error": gin.H{"code": "AccessDenied", "message": "Video generation model is unavailable for this API key"}})
+				surVideoAccessDenied(c)
 				return
 			}
 			path := resource

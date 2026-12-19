@@ -54,3 +54,9 @@ AIComing 探活已实测把 Seedance 模型请求发送至旧 OpenAI 路径，Ne
 本地独立进程和临时 SQLite 联调通过两个登记 ID 在三条提交路径上的真实请求及 FFmpeg 产物下载。按 Endpoint 筛选分隔两组任务。H3 专用凭证不能提交别名请求，另一账号不能读取别名任务，标准模型名与 MiniMax-H3 路由回归通过。两项目 Linux 与 Windows 可执行文件已编译。
 
 公网视频入口已启用两个隔离验收 ID。ep-surdata-seedance-acceptance-a 经方舟入口生成任务 cgt-dsjiql7wulj6nefrpc4ax74f2u，ep-surdata-seedance-acceptance-b 经 OpenAI Videos 入口生成任务 cgt-wgugk3yiuwtkyebg4zqex5lv2z。两条四秒 480p 视频均通过真实生成、跨协议查询、按 Endpoint 筛选、Range 和完整 MP4 下载。另一隔离账号查询和下载均为 404，两个 Endpoint 的列表均为空。MiniMax-H3 历史任务通过候选的三条视频路径复核。本地 Draft 回归另验证了原 Endpoint 可转正式片，另一 Endpoint 或账号不能复用。发布通过视频反代平滑切换，原 NewAPI 主进程及 H3 直连未重启。
+
+## 已登记模型的权限拒绝
+
+公网用仅有 MiniMax-H3 权限的隔离凭证提交已登记的 Seedance Endpoint ID，方舟根路径返回 400 InvalidParameter。原因是网关把模型识别和权限判断放在同一步，权限被拒绝后请求落到原生插件分支。
+
+先识别标准 Seedance 模型名或本地登记的 Endpoint ID，再执行现有用户、渠道和模型授权校验。方舟提交在权益不满足时返回 403 AccessDenied，OpenAI 视频入口返回 403 和网关的 access_denied 错误结构。保留查询与下载的任务归属校验和 404 响应，未登记的请求继续进入既有插件。验证两个名字、三条提交路径、未登录凭证、H3 回退及合法任务。编译 Linux 和 Windows，隔离验收并切换视频入口。[方舟错误码](https://console.volcengine.com/ark/region:cn-beijing/docs/error-codes)

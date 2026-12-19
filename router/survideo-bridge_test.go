@@ -65,11 +65,15 @@ func TestSurVideoBridgeKeepsProtocolAndAccountScope(t *testing.T) {
 		{"OpenAI second Endpoint", http.MethodPost, openAIVideoPath, "allowed", "ep-beta", openAIVideoPath, 200},
 		{"legacy registered Endpoint", http.MethodPost, openAILegacyVideoPath, "allowed", "ep-alpha", openAIVideoPath, 200},
 		{"unknown Endpoint fallback", http.MethodPost, surVideoTasks, "allowed", "ep-unregistered", "", 204},
-		{"gated Endpoint fallback", http.MethodPost, surVideoTasks, "denied", "ep-alpha", "", 204},
+		{"gated Ark Endpoint", http.MethodPost, surVideoTasks, "denied", "ep-alpha", "", 403},
 		{"standard H3 fallback", http.MethodPost, openAIVideoPath, "allowed", "MiniMax-H3", "", 204},
 		{"legacy H3 fallback", http.MethodPost, openAILegacyVideoPath, "allowed", "MiniMax-H3", "", 204},
 		{"Ark H3 fallback", http.MethodPost, surVideoTasks, "allowed", "MiniMax-H3", "", 204},
-		{"gated account fallback", http.MethodPost, surVideoTasks, "denied", surVideoModel, "", 204},
+		{"gated Ark model", http.MethodPost, surVideoTasks, "denied", surVideoModel, "", 403},
+		{"gated OpenAI model", http.MethodPost, openAIVideoPath, "denied", surVideoModel, "", 403},
+		{"gated OpenAI Endpoint", http.MethodPost, openAIVideoPath, "denied", "ep-alpha", "", 403},
+		{"gated legacy model", http.MethodPost, openAILegacyVideoPath, "denied", surVideoModel, "", 403},
+		{"gated legacy Endpoint", http.MethodPost, openAILegacyVideoPath, "denied", "ep-alpha", "", 403},
 		{"anonymous", http.MethodPost, surVideoTasks, "", surVideoModel, "", 401},
 		{"OpenAI query", http.MethodGet, openAIVideoPath + "/" + id, "allowed", "", openAIVideoPath + "/" + id, 200},
 		{"Ark query", http.MethodGet, surVideoTasks + "/" + id, "allowed", "", surVideoTasks + "/" + id, 200},
@@ -94,6 +98,19 @@ func TestSurVideoBridgeKeepsProtocolAndAccountScope(t *testing.T) {
 			payload, err := io.ReadAll(res.Body)
 			require.NoError(t, err)
 			require.Equal(t, tc.status, res.StatusCode, string(payload))
+			if tc.status == http.StatusForbidden {
+				var got struct {
+					Error map[string]string `json:"error"`
+				}
+				require.NoError(t, json.Unmarshal(payload, &got))
+				if tc.path == surVideoTasks {
+					assert.Equal(t, "AccessDenied", got.Error["code"])
+					assert.Equal(t, "Forbidden", got.Error["type"])
+				} else {
+					assert.Equal(t, "access_denied", got.Error["code"])
+					assert.Equal(t, "new_api_error", got.Error["type"])
+				}
+			}
 			if tc.upstreamPath == "" {
 				return
 			}
