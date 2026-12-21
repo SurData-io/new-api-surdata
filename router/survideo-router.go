@@ -18,11 +18,12 @@ import (
 )
 
 const (
-	surVideoPrefix          = "/survideo"
-	surVideoAssets          = "/assets"
-	surVideoTasks           = "/api/v3/contents/generations/tasks"
-	surVideoModel           = "doubao-seedance-2-5-260628"
-	surVideoRequestIDHeader = "X-SurVideo-Request-Id"
+	surVideoPrefix             = "/survideo"
+	surVideoAssets             = "/assets"
+	surVideoTasks              = "/api/v3/contents/generations/tasks"
+	surVideoModel              = "doubao-seedance-2-5-260628"
+	surVideoRequestIDHeader    = "X-SurVideo-Request-Id"
+	surVideoSubmissionIDHeader = "X-SurVideo-Submission-ID"
 )
 
 type surVideoGate func(*gin.Context) bool
@@ -119,6 +120,12 @@ func registerSurVideoRoutes(router *gin.Engine, upstream *url.URL, key string, a
 			if owner := req.In.Header.Get("X-SurVideo-Owner"); owner != "" {
 				req.Out.Header.Set("X-SurVideo-Owner", owner)
 				req.Out.Header.Set("Authorization", "Bearer "+key)
+				id := req.In.Header.Get(surVideoSubmissionIDHeader)
+				if surVideoPublicTaskID.MatchString(id) &&
+					((req.In.Method == http.MethodPost && req.In.URL.Path == surVideoTasks) ||
+						(req.In.Method == http.MethodGet && req.In.URL.Path == surVideoTasks+"/"+id)) {
+					req.Out.Header.Set(surVideoSubmissionIDHeader, id)
+				}
 				if id := req.In.Header.Get(surVideoRequestIDHeader); id != "" {
 					req.Out.Header.Set(surVideoRequestIDHeader, id)
 				}

@@ -21,7 +21,7 @@ func TestSurVideoBridgeKeepsProtocolAndAccountScope(t *testing.T) {
 		c.Set(common.RequestIdKey, "gateway-request-fixture")
 		c.Next()
 	})
-	const id = "cgt-aaaaaaaaaaaaaaaaaaaaaaaaaa"
+	const id = "cgt-abcdefghijklmnopqrstuvwxyz"
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(r.Body)
 		if err != nil {
@@ -31,7 +31,7 @@ func TestSurVideoBridgeKeepsProtocolAndAccountScope(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]string{
 			"path": r.URL.Path, "owner": r.Header.Get("X-SurVideo-Owner"),
 			"auth": r.Header.Get("Authorization"), "body": string(body), "range": r.Header.Get("Range"),
-			"requestID": r.Header.Get(surVideoRequestIDHeader),
+			"requestID": r.Header.Get(surVideoRequestIDHeader), "submissionID": r.Header.Get(surVideoSubmissionIDHeader),
 		})
 	}))
 	defer upstream.Close()
@@ -98,6 +98,7 @@ func TestSurVideoBridgeKeepsProtocolAndAccountScope(t *testing.T) {
 			req.Header.Set("Content-Type", "application/json")
 			req.Header.Set("X-SurVideo-Owner", "999")
 			req.Header.Set(surVideoRequestIDHeader, "untrusted-fixture")
+			req.Header.Set(surVideoSubmissionIDHeader, "cgt-abcdefghijklmnopqrstuvwxyz")
 			req.Header.Set("Range", "bytes=0-99")
 			res, err := gateway.Client().Do(req)
 			require.NoError(t, err)
@@ -129,6 +130,11 @@ func TestSurVideoBridgeKeepsProtocolAndAccountScope(t *testing.T) {
 			assert.Equal(t, body, got["body"])
 			assert.Equal(t, "bytes=0-99", got["range"])
 			assert.Equal(t, "gateway-request-fixture", got["requestID"])
+			if strings.HasPrefix(tc.upstreamPath, surVideoTasks) {
+				assert.Equal(t, "cgt-abcdefghijklmnopqrstuvwxyz", got["submissionID"])
+			} else {
+				assert.Empty(t, got["submissionID"])
+			}
 		})
 	}
 

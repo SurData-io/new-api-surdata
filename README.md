@@ -451,3 +451,7 @@ SurVideo 试点任务路由的无效或缺失凭证返回 HTTP 401，正文为 S
 ### 方舟视频参数错误
 
 方舟视频根路径对已授权的 Seedance 请求返回明确的同步参数错误。缺失 model 返回 MissingParameter。请求 JSON 不完整时返回 InvalidParameter。网关传给 SurVideo 的请求 ID 由网关生成，用于关联响应和日志。隔离环境已用官方 SDK 验证错误类型、字段名以及请求关联。两平台编译及路由回归通过。[实施计划](PLAN-survideo-dual-protocol.md)
+
+## SurVideo 方舟提交恢复
+
+NewAPI 内置方舟任务路径在完成原有鉴权后透传边缘提交标识。边缘服务可在中继恢复后查询下游受理状态，再判断是否补发。恢复服务及持久受理状态由 SurVideo 部署提供。
