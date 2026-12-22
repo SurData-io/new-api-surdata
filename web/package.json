@@ -34,7 +34,7 @@
     "@fontsource-variable/public-sans": "^5.3.0",
     "@hookform/resolvers": "^5.9.1",
     "@hugeicons/core-free-icons": "^4.3.0",
-    "@hugeicons/react": "^1.1.10",
+    "@hugeicons/react": "^1.1.11",
     "@lezer/highlight": "^1.2.3",
     "@lobehub/icons": "~5.22.0",
     "@tanstack/react-query": "^5.102.2",
