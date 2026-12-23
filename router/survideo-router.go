@@ -21,10 +21,20 @@ const (
 	surVideoPrefix             = "/survideo"
 	surVideoAssets             = "/assets"
 	surVideoTasks              = "/api/v3/contents/generations/tasks"
+	surVideoV8Path             = "/v8/videos/generations"
+	surVideoV1LegacyPath       = "/v1/video/generations"
 	surVideoModel              = "doubao-seedance-2-5-260628"
+	surVideoH3Model            = "MiniMax-H3"
 	surVideoRequestIDHeader    = "X-SurVideo-Request-Id"
 	surVideoSubmissionIDHeader = "X-SurVideo-Submission-ID"
 )
+
+func isSurVideoV8Path(path string) bool {
+	return path == surVideoV8Path || strings.HasPrefix(path, surVideoV8Path+"/") ||
+		path == surVideoPrefix+surVideoV8Path || strings.HasPrefix(path, surVideoPrefix+surVideoV8Path+"/") ||
+		path == surVideoV1LegacyPath || strings.HasPrefix(path, surVideoV1LegacyPath+"/") ||
+		path == surVideoPrefix+surVideoV1LegacyPath || strings.HasPrefix(path, surVideoPrefix+surVideoV1LegacyPath+"/")
+}
 
 type surVideoGate func(*gin.Context) bool
 
@@ -58,7 +68,14 @@ func SetSurVideoRouter(router *gin.Engine) *surVideoBridge {
 		if c.GetBool("token_model_limit_enabled") {
 			allowed, ok := c.Get("token_model_limit")
 			models, valid := allowed.(map[string]bool)
-			if !ok || !valid || !models[surVideoModel] {
+			if !ok || !valid {
+				return false
+			}
+			if isSurVideoV8Path(c.Request.URL.Path) {
+				if !models[surVideoModel] && !models[surVideoH3Model] && !models["minimax-h3"] {
+					return false
+				}
+			} else if !models[surVideoModel] {
 				return false
 			}
 		}
@@ -112,7 +129,7 @@ func registerSurVideoRoutes(router *gin.Engine, upstream *url.URL, key string, a
 			req.SetURL(upstream)
 			req.Out.URL.RawPath = ""
 			req.Out.Header = make(http.Header)
-			for _, name := range []string{"Accept", "Content-Type", "Range", "If-Range", "If-Modified-Since", "If-None-Match"} {
+			for _, name := range []string{"Accept", "Content-Type", "Idempotency-Key", "Range", "If-Range", "If-Modified-Since", "If-None-Match"} {
 				for _, value := range req.In.Header.Values(name) {
 					req.Out.Header.Add(name, value)
 				}
@@ -179,6 +196,17 @@ func registerSurVideoRoutes(router *gin.Engine, upstream *url.URL, key string, a
 	tasks.GET(surVideoAssets+"/:id", handleAsset)
 	tasks.HEAD(surVideoAssets+"/:id", handleAsset)
 	tasks.DELETE(surVideoAssets+"/:id", handleAsset)
+
+	handleV8 := handleOwned(surVideoV8Path)
+	tasks.POST(surVideoV8Path, middleware.SystemPerformanceCheck(), middleware.ModelRequestRateLimit(), handleV8)
+	tasks.GET(surVideoV8Path+"/:id", handleV8)
+	handleV1Legacy := handleOwned(surVideoV1LegacyPath)
+	tasks.POST(surVideoV1LegacyPath, middleware.SystemPerformanceCheck(), middleware.ModelRequestRateLimit(), handleV1Legacy)
+	tasks.GET(surVideoV1LegacyPath+"/:id", handleV1Legacy)
+
+	rootV8 := router.Group("", middleware.RouteTag("relay"), auth)
+	rootV8.POST(surVideoV8Path, middleware.SystemPerformanceCheck(), middleware.ModelRequestRateLimit(), handleV8)
+	rootV8.GET(surVideoV8Path+"/:id", handleV8)
 
 	download := func(c *gin.Context) {
 		forward(c, "/mock-media/"+c.Param("key")+"/"+c.Param("file"), "")

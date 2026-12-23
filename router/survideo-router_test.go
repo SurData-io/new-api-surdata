@@ -35,6 +35,10 @@ func TestSurVideoUnauthorizedProtocol(t *testing.T) {
 		{"DELETE", surVideoPrefix + surVideoTasks + "/cgt-fixture", "AuthenticationError", "Unauthorized"},
 		{"GET", surVideoTasks, "AuthenticationError", "Unauthorized"},
 		{"DELETE", surVideoTasks + "/cgt-fixture", "AuthenticationError", "Unauthorized"},
+		{"POST", surVideoV8Path, "AuthenticationError", "Unauthorized"},
+		{"GET", surVideoV8Path + "/cgt-fixture", "AuthenticationError", "Unauthorized"},
+		{"POST", surVideoPrefix + surVideoV8Path, "AuthenticationError", "Unauthorized"},
+		{"GET", surVideoPrefix + surVideoV1LegacyPath + "/cgt-fixture", "AuthenticationError", "Unauthorized"},
 		{"GET", "/control-auth", "", "new_api_error"},
 	} {
 		w := httptest.NewRecorder()
@@ -73,7 +77,8 @@ func TestSurVideoPilotForwarding(t *testing.T) {
 		if r.Header.Get("Cookie") != "" || r.Header.Get("Authorization") == "Bearer test-user" {
 			t.Error("client credentials reached upstream")
 		}
-		if strings.HasPrefix(r.URL.Path, surVideoTasks) || strings.HasPrefix(r.URL.Path, surVideoAssets) {
+		if strings.HasPrefix(r.URL.Path, surVideoTasks) || strings.HasPrefix(r.URL.Path, surVideoAssets) ||
+			strings.HasPrefix(r.URL.Path, surVideoV8Path) || strings.HasPrefix(r.URL.Path, surVideoV1LegacyPath) {
 			if r.Header.Get("Authorization") != "Bearer bridge-secret" {
 				t.Error("upstream gateway authentication missing")
 			}
@@ -115,6 +120,9 @@ func TestSurVideoPilotForwarding(t *testing.T) {
 	}{
 		{"submit", "POST", surVideoTasks, "", `{"payload":"unchanged"}`, "101", true, false, false, 200},
 		{"get", "GET", surVideoTasks + id, "", "", "101", true, false, false, 200},
+		{"v8 submit", "POST", surVideoV8Path, "", `{"model":"MiniMax-H3","prompt":"ok"}`, "101", true, false, false, 200},
+		{"v8 get", "GET", surVideoV8Path + id, "", "", "101", true, false, false, 200},
+		{"v1 legacy get", "GET", surVideoV1LegacyPath + id, "", "", "101", true, false, false, 200},
 		{"list", "GET", surVideoTasks, "filter.task_ids=a&filter.task_ids=b", "", "101", true, false, false, 200},
 		{"cancel or delete", "DELETE", surVideoTasks + id, "", "", "101", true, false, false, 200},
 		{"missing key", "GET", surVideoTasks, "", "", "", false, false, false, 401},
