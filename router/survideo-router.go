@@ -99,6 +99,7 @@ func SetSurVideoRouter(router *gin.Engine) *surVideoBridge {
 	}
 	bridge.registerRootAliases(router)
 	registerSurVideoCallbackCheck(router, os.Getenv("SURVIDEO_PILOT_CALLBACK_CHECK_ORIGIN"), os.Getenv("SURVIDEO_PILOT_CALLBACK_CHECK_TOKEN"))
+	registerSurVideoBilling(router, upstream, key, channel)
 	return bridge
 }
 
@@ -146,6 +147,11 @@ func registerSurVideoRoutes(router *gin.Engine, upstream *url.URL, key string, a
 				if id := req.In.Header.Get(surVideoRequestIDHeader); id != "" {
 					req.Out.Header.Set(surVideoRequestIDHeader, id)
 				}
+				for _, name := range []string{surVideoTokenIDHeader, surVideoGroupHeader, surVideoProtocolHeader, surVideoRequestPathHeader} {
+					if v := req.In.Header.Get(name); v != "" {
+						req.Out.Header.Set(name, v)
+					}
+				}
 			}
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
@@ -166,6 +172,7 @@ func registerSurVideoRoutes(router *gin.Engine, upstream *url.URL, key string, a
 			if id := c.GetString(common.RequestIdKey); id != "" {
 				req.Header.Set(surVideoRequestIDHeader, id)
 			}
+			attachSurVideoBillingHeaders(c, req)
 		}
 		proxy.ServeHTTP(c.Writer, req)
 	}
@@ -177,6 +184,11 @@ func registerSurVideoRoutes(router *gin.Engine, upstream *url.URL, key string, a
 			if user <= 0 || !allowed(c) {
 				surVideoAccessDenied(c)
 				return
+			}
+			if c.Request.Method == http.MethodPost && resource != surVideoAssets {
+				if !checkSurVideoSubmitQuota(c) {
+					return
+				}
 			}
 			path := resource
 			if id := c.Param("id"); id != "" {

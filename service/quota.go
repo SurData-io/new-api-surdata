@@ -485,6 +485,23 @@ func postConsumeQuotaWithResult(relayInfo *relaycommon.RelayInfo, quota int, pre
 	return result, nil
 }
 
+func CheckAndSendUserQuotaNotify(userId int, email string, userSetting dto.UserSetting, balanceBefore int, balanceAfter int) {
+	if !common.QuotaRemindEnabled || userId <= 0 {
+		return
+	}
+	if !quotaReminderDue(userSetting, int64(balanceBefore), int64(balanceAfter)) {
+		return
+	}
+	gopool.Go(func() {
+		lang := userSetting.Language
+		prompt := i18n.Translate(lang, i18n.MsgNotifyQuotaLowTitle)
+		content, values := quotaNotifyContent(lang, userSetting.NotifyType, prompt, logger.FormatQuota(balanceAfter))
+		if err := NotifyUser(userId, email, userSetting, dto.NewNotify(dto.NotifyTypeQuotaExceed, prompt, content, values)); err != nil {
+			common.SysError(common.LogText("failed to send quota notify to user %d: %s", userId, err.Error()))
+		}
+	})
+}
+
 func checkAndSendQuotaNotify(relayInfo *relaycommon.RelayInfo, quota int, preConsumedQuota int) {
 	gopool.Go(func() {
 		userSetting := relayInfo.UserSetting

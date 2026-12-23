@@ -154,6 +154,11 @@ func (b *surVideoBridge) dispatch(c *gin.Context) {
 		c.AbortWithStatusJSON(http.StatusNotFound, gin.H{"error": gin.H{"code": "NotFound", "message": "Video generation task not found"}})
 		return
 	}
+	if c.Request.Method == http.MethodPost {
+		if !checkSurVideoSubmitQuota(c) {
+			return
+		}
+	}
 	c.Abort()
 	b.forward(c, path, strconv.Itoa(c.GetInt("id")))
 }
