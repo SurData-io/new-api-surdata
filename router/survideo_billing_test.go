@@ -295,3 +295,41 @@ func TestSurVideoReconcilerRespectsCutoffAndIdempotency(t *testing.T) {
 	require.Len(t, logs, 1)
 	require.Equal(t, "survideo:cgt-newtask0000000000000000002", logs[0].UpstreamRequestId)
 }
+
+func TestSurVideoModelPricePerSecondAndVideoRefSeconds(t *testing.T) {
+	setupSurVideoBillingTestDB(t)
+	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{
+		"doubao-seedance-2-5-480p": 0.03333,
+		"doubao-seedance-2-5-720p": 0.06666,
+		"doubao-seedance-2-5-video-480p": 0.03333,
+		"doubao-seedance-2-5-video-720p": 0.06666
+	}`))
+
+	// 480p 5s @ group_ratio 0.411 => 5 * 0.03333 * 0.411 * 500000 = 34247 (~0.50 CNY)
+	q480, _ := resolveSurVideoBillingQuota(surVideoBillingEvent{
+		ClientModel:   "doubao-seedance-2-5-480p",
+		ResolvedModel: "doubao-seedance-2-5-260628",
+		Duration:      5,
+		Resolution:    "480p",
+	}, 0.411)
+	require.Equal(t, 34247, q480)
+
+	// 720p 5s @ group_ratio 0.411 => 5 * 0.06666 * 0.411 * 500000 = 68493 (~1.00 CNY)
+	q720, _ := resolveSurVideoBillingQuota(surVideoBillingEvent{
+		ClientModel:   "doubao-seedance-2-5-720p",
+		ResolvedModel: "doubao-seedance-2-5-260628",
+		Duration:      5,
+		Resolution:    "720p",
+	}, 0.411)
+	require.Equal(t, 68493, q720)
+
+	// -video-480p: 5s output + 3s input_video_seconds = 8s => 8 * 0.03333 * 0.411 * 500000 = 54795 (~0.80 CNY)
+	qVid480, _ := resolveSurVideoBillingQuota(surVideoBillingEvent{
+		ClientModel:       "doubao-seedance-2-5-video-480p",
+		ResolvedModel:     "doubao-seedance-2-5-260628",
+		Duration:          5,
+		InputVideoSeconds: 3,
+		Resolution:        "480p",
+	}, 0.411)
+	require.Equal(t, 54795, qVid480)
+}

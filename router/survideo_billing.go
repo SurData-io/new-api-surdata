@@ -192,13 +192,17 @@ func resolveSurVideoBillingQuota(ev surVideoBillingEvent, groupRatio float64) (i
 		}
 	}
 
-	// 2) Fallback to ModelPrice (USD per call) for clientModel then resolvedModel.
+	// 2) Fallback to ModelPrice (USD per billable second for SurVideo models) for clientModel then resolvedModel.
 	for _, candidate := range []string{primary, resolvedModel} {
 		if candidate == "" {
 			continue
 		}
 		if modelPrice, found := ratio_setting.GetModelPrice(candidate, false); found {
-			quota, _ := common.QuotaFromFloatChecked(modelPrice * common.QuotaPerUnit * groupRatio)
+			billableSeconds := float64(seconds)
+			if strings.Contains(strings.ToLower(candidate), "-video") && ev.InputVideoSeconds > 0 {
+				billableSeconds += ev.InputVideoSeconds
+			}
+			quota, _ := common.QuotaRoundChecked(modelPrice * billableSeconds * common.QuotaPerUnit * groupRatio)
 			if quota < 0 {
 				quota = 0
 			}
