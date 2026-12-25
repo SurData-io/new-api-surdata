@@ -299,11 +299,31 @@ func TestSurVideoReconcilerRespectsCutoffAndIdempotency(t *testing.T) {
 func TestSurVideoModelPricePerSecondAndVideoRefSeconds(t *testing.T) {
 	setupSurVideoBillingTestDB(t)
 	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{
+		"doubao-seedance-2-5-260628@480p": 0.03333,
+		"doubao-seedance-2-5-260628@720p": 0.06666,
+		"doubao-seedance-2-5-260628": 0.06666,
 		"doubao-seedance-2-5-480p": 0.03333,
 		"doubao-seedance-2-5-720p": 0.06666,
 		"doubao-seedance-2-5-video-480p": 0.03333,
 		"doubao-seedance-2-5-video-720p": 0.06666
 	}`))
+
+	// doubao-seedance-2-5-260628 billed dynamically by actual resolution: 480p -> 0.10 CNY/s, 720p -> 0.20 CNY/s
+	qRaw480, _ := resolveSurVideoBillingQuota(surVideoBillingEvent{
+		ClientModel:   "doubao-seedance-2-5-260628",
+		ResolvedModel: "doubao-seedance-2-5-260628",
+		Duration:      5,
+		Resolution:    "480p",
+	}, 0.411)
+	require.Equal(t, 34247, qRaw480)
+
+	qRaw720, _ := resolveSurVideoBillingQuota(surVideoBillingEvent{
+		ClientModel:   "doubao-seedance-2-5-260628",
+		ResolvedModel: "doubao-seedance-2-5-260628",
+		Duration:      5,
+		Resolution:    "720p",
+	}, 0.411)
+	require.Equal(t, 68493, qRaw720)
 
 	// 480p 5s @ group_ratio 0.411 => 5 * 0.03333 * 0.411 * 500000 = 34247 (~0.50 CNY)
 	q480, _ := resolveSurVideoBillingQuota(surVideoBillingEvent{

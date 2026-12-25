@@ -192,14 +192,40 @@ func resolveSurVideoBillingQuota(ev surVideoBillingEvent, groupRatio float64) (i
 		}
 	}
 
-	// 2) Fallback to ModelPrice (USD per billable second for SurVideo models) for clientModel then resolvedModel.
-	for _, candidate := range []string{primary, resolvedModel} {
-		if candidate == "" {
-			continue
+	// 2) Fallback to ModelPrice (USD per billable second for SurVideo models).
+	// Prefer exact clientModel@resolution -> clientModel -> resolvedModel@resolution -> resolvedModel
+	// so models like doubao-seedance-2-5-260628 can bill by actual delivery resolution while
+	// explicit -video / -480p / -720p client models keep their exact entries.
+	resLower := strings.ToLower(strings.TrimSpace(ev.Resolution))
+	candidates := make([]string, 0, 4)
+	addCandidate := func(name string) {
+		if name == "" {
+			return
 		}
+		for _, existing := range candidates {
+			if existing == name {
+				return
+			}
+		}
+		candidates = append(candidates, name)
+	}
+	if primary != "" {
+		if resLower != "" {
+			addCandidate(primary + "@" + resLower)
+		}
+		addCandidate(primary)
+	}
+	if resolvedModel != "" && resolvedModel != primary {
+		if resLower != "" {
+			addCandidate(resolvedModel + "@" + resLower)
+		}
+		addCandidate(resolvedModel)
+	}
+	isVideoRefModel := strings.Contains(strings.ToLower(primary), "-video")
+	for _, candidate := range candidates {
 		if modelPrice, found := ratio_setting.GetModelPrice(candidate, false); found {
 			billableSeconds := float64(seconds)
-			if strings.Contains(strings.ToLower(candidate), "-video") && ev.InputVideoSeconds > 0 {
+			if (isVideoRefModel || strings.Contains(strings.ToLower(candidate), "-video")) && ev.InputVideoSeconds > 0 {
 				billableSeconds += ev.InputVideoSeconds
 			}
 			quota, _ := common.QuotaRoundChecked(modelPrice * billableSeconds * common.QuotaPerUnit * groupRatio)
