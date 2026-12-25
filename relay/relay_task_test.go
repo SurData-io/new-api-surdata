@@ -2,6 +2,7 @@ package relay
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -23,6 +24,7 @@ import (
 	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/QuantumNous/new-api/setting/config"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
+	"github.com/QuantumNous/new-api/setting/system_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
@@ -885,4 +887,85 @@ export function extractUsage() { return {seconds:2}; }
 			assert.Equal(t, tc.expressions["retry-b::declared-model"], info.TieredBillingSnapshot.ExprString)
 		})
 	}
+}
+
+func TestTaskModel2DtoRewritesPrivateArtifactURLs(t *testing.T) {
+	prevPublic := system_setting.TaskPublicAddress
+	prevSecret := common.CryptoSecret
+	system_setting.TaskPublicAddress = "https://llm.surdata.io"
+	common.CryptoSecret = "test-crypto-secret-for-artifact-url"
+	t.Cleanup(func() {
+		system_setting.TaskPublicAddress = prevPublic
+		common.CryptoSecret = prevSecret
+	})
+
+	const taskID = "task_bLDPJgAQOKbedbPZcbJFY2devcZr3dzj"
+	expectedURL, err := service.BuildTaskArtifactContentURL(taskID, "video")
+	require.NoError(t, err)
+	require.True(t, strings.HasPrefix(expectedURL, "https://llm.surdata.io/v1/tasks/"+taskID+"/artifacts/video/content?access="))
+
+	t.Run("loopback_127_0_0_1_rewritten_without_mutating_task", func(t *testing.T) {
+		rawLocal := "http://127.0.0.1:18249/artifacts/h3_abc?expires=1798272014&sig=deadbeef"
+		origData := []byte(`{"task":{"id":"h3_abc","status":"succeeded","content":{"url":"` + rawLocal + `"}}}`)
+		task := &model.Task{
+			TaskID:      taskID,
+			Status:      model.TaskStatusSuccess,
+			PrivateData: model.TaskPrivateData{ResultURL: rawLocal},
+			Data:        append([]byte(nil), origData...),
+		}
+
+		got := TaskModel2Dto(task)
+		assert.Equal(t, expectedURL, got.ResultURL)
+
+		var parsed map[string]any
+		require.NoError(t, json.Unmarshal(got.Data, &parsed))
+		content := parsed["task"].(map[string]any)["content"].(map[string]any)
+		assert.Equal(t, expectedURL, content["url"])
+
+		// Original model.Task must remain unchanged so internal proxying still works.
+		assert.Equal(t, rawLocal, task.PrivateData.ResultURL)
+		assert.Equal(t, string(origData), string(task.Data))
+	})
+
+	t.Run("private_ip_and_localhost_rewritten", func(t *testing.T) {
+		for _, raw := range []string{
+			"http://10.1.2.120:18249/artifacts/h3_abc",
+			"http://192.168.1.5/video.mp4",
+			"http://localhost:18249/artifacts/h3_abc",
+		} {
+			task := &model.Task{
+				TaskID:      taskID,
+				Status:      model.TaskStatusSuccess,
+				PrivateData: model.TaskPrivateData{ResultURL: raw},
+			}
+			got := TaskModel2Dto(task)
+			assert.Equal(t, expectedURL, got.ResultURL, "raw=%s", raw)
+		}
+	})
+
+	t.Run("public_https_preserved", func(t *testing.T) {
+		publicCDN := "https://cdn.example.com/videos/abc.mp4"
+		task := &model.Task{
+			TaskID:      taskID,
+			Status:      model.TaskStatusSuccess,
+			PrivateData: model.TaskPrivateData{ResultURL: publicCDN},
+			Data:        []byte(`{"task":{"content":{"url":"` + publicCDN + `"}}}`),
+		}
+		got := TaskModel2Dto(task)
+		assert.Equal(t, publicCDN, got.ResultURL)
+		var parsed map[string]any
+		require.NoError(t, json.Unmarshal(got.Data, &parsed))
+		assert.Equal(t, publicCDN, parsed["task"].(map[string]any)["content"].(map[string]any)["url"])
+	})
+
+	t.Run("non_success_task_not_rewritten", func(t *testing.T) {
+		rawLocal := "http://127.0.0.1:18249/artifacts/h3_abc"
+		task := &model.Task{
+			TaskID:      taskID,
+			Status:      model.TaskStatusInProgress,
+			PrivateData: model.TaskPrivateData{ResultURL: rawLocal},
+		}
+		got := TaskModel2Dto(task)
+		assert.Equal(t, rawLocal, got.ResultURL)
+	})
 }

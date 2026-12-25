@@ -3,10 +3,13 @@ package relay
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -696,7 +699,7 @@ func mapTaskStatusToSimple(status model.TaskStatus) string {
 }
 
 func TaskModel2Dto(task *model.Task) *dto.TaskDto {
-	return &dto.TaskDto{
+	taskDto := &dto.TaskDto{
 		ID:         task.ID,
 		CreatedAt:  task.CreatedAt,
 		UpdatedAt:  task.UpdatedAt,
@@ -717,5 +720,85 @@ func TaskModel2Dto(task *model.Task) *dto.TaskDto {
 		Properties: task.Properties,
 		Username:   task.Username,
 		Data:       task.Data,
+	}
+	rewritePrivateTaskArtifactURLs(task, taskDto)
+	return taskDto
+}
+
+func isPrivateOrLocalArtifactURL(raw string) bool {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return false
+	}
+	parsed, err := url.Parse(trimmed)
+	if err != nil || parsed == nil {
+		return false
+	}
+	scheme := strings.ToLower(parsed.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return false
+	}
+	host := strings.ToLower(strings.TrimSuffix(parsed.Hostname(), "."))
+	if host == "" || host == "localhost" || strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal") {
+		return true
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified()
+	}
+	return false
+}
+
+func rewritePrivateURLsInValue(v any, publicURL string) bool {
+	changed := false
+	switch node := v.(type) {
+	case map[string]any:
+		for k, val := range node {
+			if s, ok := val.(string); ok {
+				lk := strings.ToLower(k)
+				if (lk == "url" || lk == "video_url" || lk == "result_url") && isPrivateOrLocalArtifactURL(s) {
+					node[k] = publicURL
+					changed = true
+				}
+			} else if rewritePrivateURLsInValue(val, publicURL) {
+				changed = true
+			}
+		}
+	case []any:
+		for _, item := range node {
+			if rewritePrivateURLsInValue(item, publicURL) {
+				changed = true
+			}
+		}
+	}
+	return changed
+}
+
+func rewritePrivateTaskArtifactURLs(task *model.Task, taskDto *dto.TaskDto) {
+	if task == nil || taskDto == nil || task.Status != model.TaskStatusSuccess {
+		return
+	}
+	taskID := strings.TrimSpace(task.TaskID)
+	if taskID == "" {
+		return
+	}
+	needResultRewrite := isPrivateOrLocalArtifactURL(taskDto.ResultURL)
+	var decoded any
+	hasData := len(taskDto.Data) > 0
+	if !needResultRewrite && !hasData {
+		return
+	}
+	publicURL, err := service.BuildTaskArtifactContentURL(taskID, "video")
+	if err != nil || publicURL == "" {
+		return
+	}
+	if needResultRewrite {
+		taskDto.ResultURL = publicURL
+	}
+	if hasData && json.Unmarshal(taskDto.Data, &decoded) == nil {
+		if rewritePrivateURLsInValue(decoded, publicURL) {
+			if rewritten, marshalErr := json.Marshal(decoded); marshalErr == nil {
+				taskDto.Data = rewritten
+			}
+		}
 	}
 }
